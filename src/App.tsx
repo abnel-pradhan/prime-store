@@ -1,0 +1,278 @@
+import { AnimatePresence, motion } from 'framer-motion';
+import { CheckCircle2 } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { AffiliateBanner } from './components/AffiliateBanner';
+import { CartDrawer } from './components/CartDrawer';
+import { CheckoutModal } from './components/CheckoutModal';
+import { FeaturedDropsCarousel } from './components/FeaturedDropsCarousel';
+import { Footer } from './components/Footer';
+import { Hero } from './components/Hero';
+import { Navbar } from './components/Navbar';
+import { ProductModal } from './components/ProductModal';
+import { ProfileDrawer } from './components/ProfileDrawer';
+import { TrackOrderModal } from './components/TrackOrderModal';
+import { AuthProvider, useAuth } from './context/AuthContext';
+import { useReferral } from './hooks/useReferral';
+import type { CartItem, OrderRecord, Product, TeeSize } from './types/store';
+
+const CART_STORAGE_KEY = 'prime_store_cart';
+const ORDERS_STORAGE_KEY = 'prime_store_orders';
+
+function readStoredJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function AppContent() {
+  const { user } = useAuth();
+  const { referralCode, justCaptured } = useReferral();
+
+  const [cart, setCart] = useState<CartItem[]>(() =>
+    readStoredJson<CartItem[]>(CART_STORAGE_KEY, [])
+  );
+  const [orders, setOrders] = useState<OrderRecord[]>(() =>
+    readStoredJson<OrderRecord[]>(ORDERS_STORAGE_KEY, [])
+  );
+
+  const [activeProduct, setActiveProduct] = useState<Product | null>(null);
+  const [isCartOpen, setIsCartOpen] = useState(false);
+  const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
+  const [isTrackOpen, setIsTrackOpen] = useState(false);
+  const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const [pendingCheckout, setPendingCheckout] = useState(false);
+  const [trackOrderId, setTrackOrderId] = useState<string | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  // Auto-open Checkout right after the user signs in
+  useEffect(() => {
+    if (user && pendingCheckout) {
+      setPendingCheckout(false);
+      setIsProfileOpen(false);
+      setIsCheckoutOpen(true);
+    }
+  }, [user, pendingCheckout]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [cart]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(ORDERS_STORAGE_KEY, JSON.stringify(orders));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [orders]);
+
+  useEffect(() => {
+    if (justCaptured && referralCode) {
+      setToastMessage(`Referral ${referralCode} saved for checkout`);
+    }
+  }, [justCaptured, referralCode]);
+
+  useEffect(() => {
+    if (!toastMessage) return;
+    const timer = window.setTimeout(() => setToastMessage(null), 3200);
+    return () => window.clearTimeout(timer);
+  }, [toastMessage]);
+
+  const cartCount = useMemo(
+    () => cart.reduce((sum, item) => sum + item.quantity, 0),
+    [cart]
+  );
+
+  const subtotal = useMemo(
+    () => cart.reduce((sum, item) => sum + item.price * item.quantity, 0),
+    [cart]
+  );
+
+  const handleAddToCart = useCallback(
+    (product: Product, size: TeeSize, quantity = 1) => {
+      setCart((prev) => {
+        const existingIndex = prev.findIndex(
+          (item) => item.productId === product.id && item.size === size
+        );
+        if (existingIndex >= 0) {
+          const updated = [...prev];
+          updated[existingIndex] = {
+            ...updated[existingIndex],
+            quantity: updated[existingIndex].quantity + quantity,
+          };
+          return updated;
+        }
+        return [
+          ...prev,
+          {
+            productId: product.id,
+            name: product.name,
+            price: product.price,
+            image: product.image,
+            size,
+            quantity,
+            colorway: product.colorway,
+          },
+        ];
+      });
+      setToastMessage(`Added ${product.name} (${size}) to bag`);
+    },
+    []
+  );
+
+  const handleUpdateQuantity = useCallback(
+    (productId: string, size: TeeSize, delta: number) => {
+      setCart((prev) =>
+        prev
+          .map((item) =>
+            item.productId === productId && item.size === size
+              ? { ...item, quantity: item.quantity + delta }
+              : item
+          )
+          .filter((item) => item.quantity > 0)
+      );
+    },
+    []
+  );
+
+  const handleRemoveItem = useCallback((productId: string, size: TeeSize) => {
+    setCart((prev) =>
+      prev.filter(
+        (item) => !(item.productId === productId && item.size === size)
+      )
+    );
+  }, []);
+
+  const handleStartCheckout = useCallback(() => {
+    setIsCartOpen(false);
+
+    if (!user) {
+      setPendingCheckout(true);
+      setIsProfileOpen(true);
+      setToastMessage('Please sign in to complete your order');
+      return;
+    }
+
+    setIsCheckoutOpen(true);
+  }, [user]);
+
+  const handleOrderConfirmed = useCallback((order: OrderRecord) => {
+    setOrders((prev) => [order, ...prev]);
+    setCart([]);
+  }, []);
+
+  return (
+    <div className="min-h-screen overflow-x-clip bg-[#F5F3F4] text-[#0B090A]">
+      <Navbar
+        cartCount={cartCount}
+        onOpenCart={() => setIsCartOpen(true)}
+        onOpenProfile={() => setIsProfileOpen(true)}
+        onOpenTrackOrder={() => {
+          setTrackOrderId(null);
+          setIsTrackOpen(true);
+        }}
+      />
+
+      <main>
+        <Hero
+          onAddToCart={handleAddToCart}
+          onQuickViewProduct={(product) => setActiveProduct(product)}
+        />
+
+        <FeaturedDropsCarousel
+          onQuickView={(prod) => setActiveProduct(prod)}
+          onQuickAdd={(prod) => {
+            handleAddToCart(prod, 'L', 1);
+            setIsCartOpen(true);
+          }}
+        />
+
+        <AffiliateBanner />
+      </main>
+
+      <Footer
+        onOpenTrackOrder={() => {
+          setTrackOrderId(null);
+          setIsTrackOpen(true);
+        }}
+      />
+
+      <ProductModal
+        product={activeProduct}
+        onClose={() => setActiveProduct(null)}
+        onAddToCart={handleAddToCart}
+      />
+
+      <CartDrawer
+        isOpen={isCartOpen}
+        items={cart}
+        subtotal={subtotal}
+        referralCode={referralCode}
+        onClose={() => setIsCartOpen(false)}
+        onUpdateQuantity={handleUpdateQuantity}
+        onRemoveItem={handleRemoveItem}
+        onCheckout={handleStartCheckout}
+      />
+
+      {isProfileOpen && (
+        <ProfileDrawer
+          isOpen={isProfileOpen}
+          onClose={() => {
+            setIsProfileOpen(false);
+            setPendingCheckout(false);
+          }}
+          onAddToCart={handleAddToCart}
+        />
+      )}
+
+      <CheckoutModal
+        isOpen={isCheckoutOpen}
+        items={cart}
+        subtotal={subtotal}
+        referralCode={referralCode}
+        onClose={() => setIsCheckoutOpen(false)}
+        onOrderConfirmed={handleOrderConfirmed}
+        onTrackOrder={(orderId) => {
+          setTrackOrderId(orderId);
+          setIsTrackOpen(true);
+        }}
+      />
+
+      <TrackOrderModal
+        isOpen={isTrackOpen}
+        initialOrderId={trackOrderId}
+        onClose={() => setIsTrackOpen(false)}
+      />
+
+      <AnimatePresence>
+        {toastMessage && (
+          <motion.div
+            initial={{ opacity: 0, y: 12, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 12, scale: 0.96 }}
+            className="fixed bottom-44 left-5 right-5 z-50 flex items-center gap-2.5 rounded-full border border-[#D3D3D3] bg-[#FFFFFF]/95 px-4 py-2.5 text-xs font-semibold text-[#0B090A] shadow-lg backdrop-blur-md sm:bottom-auto sm:left-auto sm:right-8 sm:top-24 sm:max-w-sm"
+          >
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-[#BA181B]" />
+            <span className="truncate">{toastMessage}</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+export function App() {
+  return (
+    <AuthProvider>
+      <AppContent />
+    </AuthProvider>
+  );
+}
+
+export default App;

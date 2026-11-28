@@ -1,0 +1,684 @@
+import {
+  ArrowLeft,
+  CheckCircle2,
+  ChevronRight,
+  ExternalLink,
+  Heart,
+  LogOut,
+  MapPin,
+  Package,
+  ShoppingBag,
+  Truck,
+  User,
+  X,
+} from 'lucide-react';
+import { useState } from 'react';
+import { useAuth } from '../context/AuthContext';
+import { PRODUCTS } from '../data/products';
+import { supabase } from '../lib/supabaseClient';
+import type { Product, TeeSize } from '../types/store';
+
+interface ProfileDrawerProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onAddToCart: (product: Product, size: TeeSize, quantity?: number) => void;
+}
+
+type Tab = 'profile' | 'wishlist' | 'orders';
+
+interface OrderItem {
+  productId?: string;
+  name: string;
+  size: string;
+  quantity: number;
+  price: number;
+}
+
+interface DetailedOrder {
+  id: string;
+  order_code?: string;
+  created_at: string;
+  order_status?: string;
+  status?: string;
+  payment_status?: string;
+  payment_method?: string;
+  total_amount?: number;
+  total?: number;
+  shipping_address?: string;
+  city?: string;
+  state?: string;
+  pincode?: string;
+  courier_name?: string | null;
+  awb_tracking_id?: string | null;
+  items?: OrderItem[];
+}
+
+const TRACK_STEPS = [
+  { key: 'placed', label: 'Placed' },
+  { key: 'packed', label: 'Packed' },
+  { key: 'shipped', label: 'Shipped' },
+  { key: 'delivered', label: 'Delivered' },
+] as const;
+
+function getStepIndex(status?: string): number {
+  const normalized = (status || 'placed').toLowerCase();
+  const idx = TRACK_STEPS.findIndex((s) => s.key === normalized);
+  return idx === -1 ? 0 : idx;
+}
+
+function getProductImage(item?: OrderItem): string | null {
+  if (!item) return null;
+  const match = PRODUCTS.find(
+    (p) => p.id === item.productId || p.name === item.name
+  );
+  return match?.image ?? null;
+}
+
+export function ProfileDrawer({
+  isOpen,
+  onClose,
+  onAddToCart,
+}: ProfileDrawerProps) {
+  const { user, wishlist, pastOrders, toggleWishlist, signOut } = useAuth();
+  const [activeTab, setActiveTab] = useState<Tab>('profile');
+  const [selectedOrder, setSelectedOrder] = useState<DetailedOrder | null>(
+    null
+  );
+  const [isSignUp, setIsSignUp] = useState(false);
+
+  const [fullName, setFullName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [authError, setAuthError] = useState('');
+  const [authMessage, setAuthMessage] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  if (!isOpen) return null;
+
+  const wishlistedProducts = PRODUCTS.filter((p) => wishlist.includes(p.id));
+  const orders = (pastOrders || []) as unknown as DetailedOrder[];
+
+  const handleAuthSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError('');
+    setAuthMessage('');
+    setSubmitting(true);
+
+    try {
+      if (isSignUp) {
+        if (!/^[6-9]\d{9}$/.test(phone.trim())) {
+          setAuthError('Please enter a valid 10-digit Indian mobile number.');
+          setSubmitting(false);
+          return;
+        }
+
+        const { data, error } = await supabase.auth.signUp({
+          email: email.trim(),
+          password,
+          options: {
+            emailRedirectTo: window.location.origin,
+            data: {
+              full_name: fullName.trim(),
+              phone: phone.trim(),
+            },
+          },
+        });
+        if (error) throw error;
+
+        // Supabase returns an empty identities array when the email is already registered
+        if (
+          data.user &&
+          data.user.identities &&
+          data.user.identities.length === 0
+        ) {
+          setAuthError(
+            'An account with this email already exists. Please sign in instead.'
+          );
+          return;
+        }
+
+        setAuthMessage(
+          'Verification link sent! Please check your email and verify your account before signing in.'
+        );
+      } else {
+        const { error } = await supabase.auth.signInWithPassword({
+          email: email.trim(),
+          password,
+        });
+        if (error) throw error;
+      }
+    } catch (err: unknown) {
+      setAuthError(
+        err instanceof Error ? err.message : 'Authentication failed.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm">
+      <div className="flex h-full w-full max-w-md flex-col bg-[#F5F3F4] text-[#0B090A] shadow-2xl">
+        {/* Header */}
+        <div className="flex items-center justify-between border-b border-black/10 px-6 py-5">
+          <h2 className="font-serif text-2xl tracking-tight">
+            {user ? 'Your Account' : isSignUp ? 'Create Account' : 'Sign In'}
+          </h2>
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedOrder(null);
+              onClose();
+            }}
+            aria-label="Close account drawer"
+            className="rounded-full p-2 transition hover:bg-black/10"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        {/* Body */}
+        {!user ? (
+          <form
+            onSubmit={handleAuthSubmit}
+            className="flex flex-1 flex-col gap-4 overflow-y-auto p-6"
+          >
+            <p className="text-sm text-black/65">
+              Sign in with your NewarPrime / Prime Store account to sync your
+              wishlist and track past orders.
+            </p>
+
+            {isSignUp && (
+              <>
+                <div>
+                  <label className="mb-1 block text-xs font-medium uppercase tracking-wider text-black/60">
+                    Full Name
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="Your Name"
+                    className="w-full rounded-lg border border-black/15 bg-white px-4 py-2.5 text-sm outline-none focus:border-[#0B090A]"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-medium uppercase tracking-wider text-black/60">
+                    Mobile Number
+                  </label>
+                  <input
+                    type="tel"
+                    required
+                    maxLength={10}
+                    value={phone}
+                    onChange={(e) =>
+                      setPhone(e.target.value.replace(/\D/g, ''))
+                    }
+                    placeholder="10-digit Mobile Number"
+                    className="w-full rounded-lg border border-black/15 bg-white px-4 py-2.5 text-sm outline-none focus:border-[#0B090A]"
+                  />
+                </div>
+              </>
+            )}
+
+            <div>
+              <label className="mb-1 block text-xs font-medium uppercase tracking-wider text-black/60">
+                Email
+              </label>
+              <input
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@example.com"
+                className="w-full rounded-lg border border-black/15 bg-white px-4 py-2.5 text-sm outline-none focus:border-[#0B090A]"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium uppercase tracking-wider text-black/60">
+                Password
+              </label>
+              <input
+                type="password"
+                required
+                minLength={6}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••"
+                className="w-full rounded-lg border border-black/15 bg-white px-4 py-2.5 text-sm outline-none focus:border-[#0B090A]"
+              />
+            </div>
+
+            {authError && (
+              <p className="rounded-lg bg-[#BA181B]/10 px-3 py-2 text-xs font-medium text-[#BA181B]">
+                {authError}
+              </p>
+            )}
+            {authMessage && (
+              <p className="rounded-lg bg-emerald-600/10 px-3 py-2 text-xs font-medium text-emerald-700">
+                {authMessage}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="mt-2 w-full rounded-full bg-[#0B090A] py-3 text-sm font-semibold text-white transition hover:bg-[#BA181B] disabled:opacity-50"
+            >
+              {submitting
+                ? 'Please wait...'
+                : isSignUp
+                  ? 'Create Account'
+                  : 'Sign In'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setIsSignUp(!isSignUp);
+                setAuthError('');
+                setAuthMessage('');
+              }}
+              className="mt-2 text-center text-xs font-medium text-black/70 underline-offset-4 hover:underline"
+            >
+              {isSignUp
+                ? 'Already have an account? Sign in'
+                : "Don't have an account? Create one"}
+            </button>
+          </form>
+        ) : (
+          <>
+            {/* Navigation Tabs */}
+            <div className="grid grid-cols-3 border-b border-black/10 text-xs font-semibold">
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('profile');
+                  setSelectedOrder(null);
+                }}
+                className={`flex items-center justify-center gap-1.5 py-3.5 transition ${
+                  activeTab === 'profile'
+                    ? 'border-b-2 border-[#BA181B] text-[#0B090A]'
+                    : 'text-black/50 hover:text-black'
+                }`}
+              >
+                <User className="h-3.5 w-3.5" /> Profile
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('wishlist');
+                  setSelectedOrder(null);
+                }}
+                className={`flex items-center justify-center gap-1.5 py-3.5 transition ${
+                  activeTab === 'wishlist'
+                    ? 'border-b-2 border-[#BA181B] text-[#0B090A]'
+                    : 'text-black/50 hover:text-black'
+                }`}
+              >
+                <Heart className="h-3.5 w-3.5" /> Wishlist ({wishlist.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('orders');
+                  setSelectedOrder(null);
+                }}
+                className={`flex items-center justify-center gap-1.5 py-3.5 transition ${
+                  activeTab === 'orders'
+                    ? 'border-b-2 border-[#BA181B] text-[#0B090A]'
+                    : 'text-black/50 hover:text-black'
+                }`}
+              >
+                <Package className="h-3.5 w-3.5" /> Orders ({orders.length})
+              </button>
+            </div>
+
+            {/* Tab Content */}
+            <div className="flex-1 overflow-y-auto p-6">
+              {activeTab === 'profile' && (
+                <div className="space-y-5">
+                  <div className="rounded-xl border border-black/10 bg-white p-4">
+                    <p className="text-xs uppercase tracking-wider text-black/50">
+                      Signed in as
+                    </p>
+                    <p className="mt-1 text-base font-semibold">
+                      {user.user_metadata?.full_name || 'Prime Store Member'}
+                    </p>
+                    <p className="text-sm text-black/65">{user.email}</p>
+                    {user.user_metadata?.phone && (
+                      <p className="mt-0.5 text-xs text-black/55">
+                        +91 {user.user_metadata.phone}
+                      </p>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={signOut}
+                    className="flex w-full items-center justify-center gap-2 rounded-full border border-black/15 bg-white py-3 text-sm font-semibold text-[#BA181B] transition hover:bg-[#BA181B] hover:text-white"
+                  >
+                    <LogOut className="h-4 w-4" /> Sign Out
+                  </button>
+                </div>
+              )}
+
+              {activeTab === 'wishlist' && (
+                <div className="space-y-4">
+                  {wishlistedProducts.length === 0 ? (
+                    <p className="py-12 text-center text-sm text-black/55">
+                      Your wishlist is empty. Tap the heart icon on any drop to
+                      save it here.
+                    </p>
+                  ) : (
+                    wishlistedProducts.map((item) => (
+                      <div
+                        key={item.id}
+                        className="flex items-center gap-4 rounded-xl border border-black/10 bg-white p-3"
+                      >
+                        <img
+                          src={item.image}
+                          alt={item.name}
+                          className="h-16 w-16 rounded-lg bg-[#0B090A] object-contain p-1.5"
+                        />
+                        <div className="flex-1">
+                          <h4 className="text-sm font-semibold">{item.name}</h4>
+                          <p className="text-xs font-medium text-black/65">
+                            ₹{item.price}
+                          </p>
+                          <div className="mt-2 flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => onAddToCart(item, 'L', 1)}
+                              className="inline-flex items-center gap-1 rounded-full bg-[#0B090A] px-3 py-1 text-[11px] font-semibold text-white hover:bg-[#BA181B]"
+                            >
+                              <ShoppingBag className="h-3 w-3" /> Move to Cart
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => toggleWishlist(item.id)}
+                              className="text-[11px] font-medium text-black/50 hover:text-[#BA181B]"
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
+
+              {activeTab === 'orders' && (
+                <>
+                  {selectedOrder ? (
+                    /* Flipkart-Style Order Detail View */
+                    <div className="space-y-4">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedOrder(null)}
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-black/65 transition hover:text-[#0B090A]"
+                      >
+                        <ArrowLeft className="h-3.5 w-3.5" /> Back to Orders
+                      </button>
+
+                      {/* Header & 4-Step Live Tracker */}
+                      <div className="rounded-xl border border-black/10 bg-white p-4">
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <p className="text-xs font-bold uppercase tracking-wider text-[#0B090A]">
+                              {selectedOrder.order_code ||
+                                `Order #${selectedOrder.id.slice(0, 8).toUpperCase()}`}
+                            </p>
+                            <p className="mt-0.5 text-[11px] text-black/50">
+                              Placed on{' '}
+                              {new Date(
+                                selectedOrder.created_at
+                              ).toLocaleDateString('en-IN', {
+                                day: 'numeric',
+                                month: 'short',
+                                year: 'numeric',
+                              })}
+                            </p>
+                          </div>
+                          <span className="rounded-full bg-emerald-600/10 px-2.5 py-0.5 text-[11px] font-semibold capitalize text-emerald-700">
+                            {selectedOrder.payment_status || 'Paid'}
+                          </span>
+                        </div>
+
+                        <div className="mt-5 grid grid-cols-4 gap-1">
+                          {TRACK_STEPS.map((step, idx) => {
+                            const activeStep = getStepIndex(
+                              selectedOrder.order_status || selectedOrder.status
+                            );
+                            const isCompleted = idx <= activeStep;
+                            return (
+                              <div
+                                key={step.key}
+                                className="flex flex-col items-center"
+                              >
+                                <div
+                                  className={`flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-bold ${
+                                    isCompleted
+                                      ? 'bg-[#BA181B] text-white'
+                                      : 'bg-black/10 text-black/40'
+                                  }`}
+                                >
+                                  {isCompleted ? (
+                                    <CheckCircle2 className="h-3.5 w-3.5" />
+                                  ) : (
+                                    idx + 1
+                                  )}
+                                </div>
+                                <span
+                                  className={`mt-1 text-[10px] font-semibold ${
+                                    isCompleted
+                                      ? 'text-[#0B090A]'
+                                      : 'text-black/40'
+                                  }`}
+                                >
+                                  {step.label}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Ordered Items with Images */}
+                      <div className="rounded-xl border border-black/10 bg-white p-4">
+                        <p className="text-xs font-semibold uppercase tracking-wider text-black/50">
+                          Items Ordered
+                        </p>
+                        <div className="mt-3 space-y-3">
+                          {(selectedOrder.items || []).map((item, idx) => {
+                            const img = getProductImage(item);
+                            return (
+                              <div
+                                key={`${item.name}-${idx}`}
+                                className="flex items-center gap-3"
+                              >
+                                {img ? (
+                                  <img
+                                    src={img}
+                                    alt={item.name}
+                                    className="h-14 w-14 shrink-0 rounded-lg bg-[#0B090A] object-contain p-1"
+                                  />
+                                ) : (
+                                  <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg bg-black/5">
+                                    <Package className="h-5 w-5 text-black/40" />
+                                  </div>
+                                )}
+                                <div className="min-w-0 flex-1">
+                                  <p className="truncate text-sm font-semibold">
+                                    {item.name}
+                                  </p>
+                                  <p className="text-xs text-black/55">
+                                    Size {item.size} × {item.quantity}
+                                  </p>
+                                </div>
+                                <span className="text-sm font-semibold">
+                                  ₹{item.price * item.quantity}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                        <div className="mt-3 flex justify-between border-t border-black/10 pt-3 text-sm font-bold">
+                          <span>Total Paid</span>
+                          <span>
+                            ₹
+                            {selectedOrder.total_amount ??
+                              selectedOrder.total ??
+                              0}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Delivery Address & Courier */}
+                      <div className="space-y-3 rounded-xl border border-black/10 bg-white p-4 text-xs">
+                        {selectedOrder.shipping_address && (
+                          <div>
+                            <p className="flex items-center gap-1.5 font-semibold uppercase tracking-wider text-black/50">
+                              <MapPin className="h-3.5 w-3.5 text-[#BA181B]" />
+                              Delivery Address
+                            </p>
+                            <p className="mt-1 leading-relaxed text-[#0B090A]">
+                              {selectedOrder.shipping_address}
+                              {selectedOrder.city
+                                ? `, ${selectedOrder.city}`
+                                : ''}
+                              {selectedOrder.state
+                                ? `, ${selectedOrder.state}`
+                                : ''}
+                              {selectedOrder.pincode
+                                ? ` - ${selectedOrder.pincode}`
+                                : ''}
+                            </p>
+                          </div>
+                        )}
+
+                        <div className="border-t border-black/10 pt-3">
+                          <p className="flex items-center gap-1.5 font-semibold uppercase tracking-wider text-black/50">
+                            <Truck className="h-3.5 w-3.5 text-[#BA181B]" />
+                            Shipment Status
+                          </p>
+                          {selectedOrder.awb_tracking_id ? (
+                            <div className="mt-2 space-y-2">
+                              <p className="text-[#0B090A]">
+                                {selectedOrder.courier_name || 'Courier'} • AWB:{' '}
+                                <span className="font-mono font-semibold">
+                                  {selectedOrder.awb_tracking_id}
+                                </span>
+                              </p>
+                              <a
+                                href={`https://ekartlogistics.com/shipmenttrack/${selectedOrder.awb_tracking_id}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-black/15 py-2 font-semibold text-[#0B090A] hover:bg-black/5"
+                              >
+                                Track Live on Ekart{' '}
+                                <ExternalLink className="h-3.5 w-3.5" />
+                              </a>
+                            </div>
+                          ) : (
+                            <p className="mt-1 text-black/60">
+                              Your order is being packed. Live courier details
+                              will appear here once dispatched.
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    /* Orders List View with Product Thumbnails */
+                    <div className="space-y-3">
+                      {orders.length === 0 ? (
+                        <p className="py-12 text-center text-sm text-black/55">
+                          No past orders found for this account yet.
+                        </p>
+                      ) : (
+                        orders.map((order) => {
+                          const firstItem = order.items?.[0];
+                          const extraCount = (order.items?.length ?? 1) - 1;
+                          const thumb = getProductImage(firstItem);
+                          const statusLabel =
+                            order.order_status || order.status || 'Placed';
+
+                          return (
+                            <button
+                              key={order.id}
+                              type="button"
+                              onClick={() => setSelectedOrder(order)}
+                              className="flex w-full items-center gap-3.5 rounded-xl border border-black/10 bg-white p-3.5 text-left transition hover:border-black/30"
+                            >
+                              {thumb ? (
+                                <img
+                                  src={thumb}
+                                  alt={firstItem?.name || 'Order item'}
+                                  className="h-16 w-16 shrink-0 rounded-lg bg-[#0B090A] object-contain p-1.5"
+                                />
+                              ) : (
+                                <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-lg bg-black/5">
+                                  <Package className="h-6 w-6 text-black/40" />
+                                </div>
+                              )}
+
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="rounded-full bg-[#BA181B]/10 px-2 py-0.5 text-[10px] font-semibold capitalize text-[#BA181B]">
+                                    {statusLabel}
+                                  </span>
+                                  <span className="text-[11px] text-black/45">
+                                    {new Date(
+                                      order.created_at
+                                    ).toLocaleDateString('en-IN', {
+                                      day: 'numeric',
+                                      month: 'short',
+                                    })}
+                                  </span>
+                                </div>
+
+                                <p className="mt-1 truncate text-sm font-semibold text-[#0B090A]">
+                                  {firstItem?.name ||
+                                    order.order_code ||
+                                    `Order #${order.id.slice(0, 8).toUpperCase()}`}
+                                  {extraCount > 0 && (
+                                    <span className="font-normal text-black/55">
+                                      {' '}
+                                      +{extraCount} more
+                                    </span>
+                                  )}
+                                </p>
+
+                                <div className="mt-1 flex items-center justify-between text-xs text-black/60">
+                                  <span>
+                                    {order.order_code ||
+                                      `#${order.id.slice(0, 8).toUpperCase()}`}
+                                  </span>
+                                  <span className="font-bold text-[#0B090A]">
+                                    ₹{order.total_amount ?? order.total ?? 0}
+                                  </span>
+                                </div>
+                              </div>
+
+                              <ChevronRight className="h-4 w-4 shrink-0 text-black/35" />
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

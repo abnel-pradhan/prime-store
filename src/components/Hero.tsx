@@ -1,0 +1,312 @@
+import { AnimatePresence, motion } from 'framer-motion';
+import { ArrowLeft, ArrowRight } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { PRODUCTS } from '../data/products';
+import type { Product, TeeSize } from '../types/store';
+
+interface HeroProps {
+  onAddToCart: (product: Product, size: TeeSize, quantity?: number) => void;
+  onQuickViewProduct: (product: Product) => void;
+}
+
+export function Hero({ onAddToCart, onQuickViewProduct }: HeroProps) {
+  const [activeIndex, setActiveIndex] = useState<number>(0);
+  const [selectedSize, setSelectedSize] = useState<TeeSize>('L');
+
+  const activeProduct = PRODUCTS[activeIndex];
+  const totalSlides = PRODUCTS.length;
+
+  const handleNext = useCallback(() => {
+    setActiveIndex((prev) => (prev + 1) % totalSlides);
+  }, [totalSlides]);
+
+  const handlePrev = useCallback(() => {
+    setActiveIndex((prev) => (prev - 1 + totalSlides) % totalSlides);
+  }, [totalSlides]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key === 'ArrowRight') handleNext();
+      if (e.key === 'ArrowLeft') handlePrev();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleNext, handlePrev]);
+
+  return (
+    <section
+      id="top"
+      className="relative h-screen min-h-[650px] w-full overflow-hidden bg-[#0B090A]"
+    >
+      {/* Dynamic Radial Gradient Layers with smooth 700ms crossfade */}
+      {PRODUCTS.map((drop, index) => (
+        <div
+          key={drop.id}
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-0 transition-opacity duration-700 ease-in-out ${
+            index === activeIndex ? 'opacity-100' : 'opacity-0'
+          }`}
+          style={{ background: drop.heroGradient }}
+        />
+      ))}
+
+      {/* Subtle atmospheric vignette for contrast */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-repeat opacity-[0.22] mix-blend-overlay"
+        style={{
+          backgroundImage: `url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E")`,
+          backgroundSize: '160px 160px',
+        }}
+      />
+    
+
+      {/* Main Hero Canvas */}
+      <div className="relative z-10 mx-auto flex h-full max-w-7xl flex-col justify-between px-5 pb-7 pt-20 sm:px-8 sm:pb-10 sm:pt-24">
+        {/* Top Left Editorial Headline */}
+        <div className="relative z-20 max-w-xl">
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.h1
+              key={activeProduct.id}
+              initial={{ opacity: 0, y: 24 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -18 }}
+              transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+              className="font-display text-3xl font-bold leading-[1.08] tracking-[-0.03em] text-white sm:text-5xl lg:text-[54px]"
+            >
+              {activeProduct.name}
+            </motion.h1>
+          </AnimatePresence>
+        </div>
+
+        {/* Center Orbital Product Stage + Right Size Selector */}
+        <div className="relative flex flex-1 items-center justify-center">
+          <div className="relative flex w-full max-w-2xl flex-col items-center justify-center pr-8 sm:pr-0">
+            {/* Glowing White SVG Elliptical Orbit Ring */}
+            <div className="pointer-events-none absolute bottom-1 flex translate-y-8 items-center justify-center sm:bottom-2 sm:translate-y-10">
+              <svg
+                viewBox="0 0 640 190"
+                className="w-[290px] select-none sm:w-[490px] lg:w-[600px]"
+                fill="none"
+                aria-hidden="true"
+              >
+                <defs>
+                  <filter
+                    id="orbitDotGlow"
+                    x="-120%"
+                    y="-120%"
+                    width="340%"
+                    height="340%"
+                  >
+                    <feGaussianBlur stdDeviation="5" result="blur" />
+                    <feMerge>
+                      <feMergeNode in="blur" />
+                      <feMergeNode in="SourceGraphic" />
+                    </feMerge>
+                  </filter>
+                </defs>
+
+                <g transform="rotate(-3.5 320 95)">
+                  <ellipse
+                    cx="320"
+                    cy="95"
+                    rx="282"
+                    ry="48"
+                    stroke="rgba(255, 255, 255, 0.3)"
+                    strokeWidth="1.25"
+                  />
+                  {/* Glowing white dot on the bottom curve */}
+                  <circle
+                    cx="320"
+                    cy="143"
+                    r="10"
+                    fill="rgba(255, 255, 255, 0.25)"
+                    filter="url(#orbitDotGlow)"
+                  />
+                  <circle
+                    cx="320"
+                    cy="143"
+                    r="4.2"
+                    fill="#FFFFFF"
+                    filter="url(#orbitDotGlow)"
+                  />
+                </g>
+              </svg>
+            </div>
+
+            {/* Realistic Soft Ground Shadow */}
+            <motion.div
+              aria-hidden="true"
+              animate={{
+                scaleX: [0.94, 1.04, 0.94],
+                opacity: [0.55, 0.38, 0.55],
+              }}
+              transition={{
+                duration: 4.8,
+                repeat: Infinity,
+                ease: 'easeInOut',
+              }}
+              className="pointer-events-none absolute bottom-6 h-6 w-44 rounded-full bg-black/65 blur-xl sm:bottom-8 sm:h-8 sm:w-64"
+            />
+
+            {/* Active T-Shirt Swoop Container */}
+            <div className="relative z-10 flex h-[260px] w-full -translate-y-6 items-center justify-center sm:h-[360px] lg:h-[420px]">
+              <AnimatePresence mode="popLayout" initial={false}>
+                <motion.div
+                  key={activeProduct.id}
+                  initial={{
+                    x: 350,
+                    y: 80,
+                    scale: 0.4,
+                    opacity: 0,
+                    rotate: 15,
+                  }}
+                  animate={{
+                    x: 0,
+                    y: 0,
+                    scale: 1,
+                    opacity: 1,
+                    rotate: 0,
+                  }}
+                  exit={{
+                    x: -350,
+                    y: 80,
+                    scale: 0.4,
+                    opacity: 0,
+                    rotate: -15,
+                  }}
+                  transition={{
+                    type: 'spring',
+                    stiffness: 110,
+                    damping: 18,
+                  }}
+                  className="absolute flex items-center justify-center"
+                >
+                  <motion.button
+                    type="button"
+                    onClick={() => onQuickViewProduct(activeProduct)}
+                    aria-label={`View details for ${activeProduct.name}`}
+                    animate={{ y: [-6, 6, -6] }}
+                    transition={{
+                      duration: 4.8,
+                      repeat: Infinity,
+                      ease: 'easeInOut',
+                    }}
+                    className="cursor-pointer select-none focus:outline-none"
+                  >
+                    <img
+                      src={activeProduct.image}
+                      alt={activeProduct.name}
+                      className="h-[240px] w-auto object-contain drop-shadow-[0_26px_42px_rgba(0,0,0,0.65)] sm:h-[320px] lg:h-[380px]"
+                    />
+                  </motion.button>
+                </motion.div>
+              </AnimatePresence>
+            </div>
+          </div>
+
+          {/* Right Side Circular Glass Size Selector (M, L, XL) */}
+          <div
+            role="group"
+            aria-label="Select t-shirt size"
+            className="absolute right-0 top-1/2 z-20 flex -translate-y-1/2 flex-col gap-3"
+          >
+            {activeProduct.sizes.map((size) => {
+              const isSelected = selectedSize === size;
+              return (
+                <motion.button
+                  key={size}
+                  type="button"
+                  whileTap={{ scale: 0.92 }}
+                  onClick={() => setSelectedSize(size)}
+                  aria-pressed={isSelected}
+                  className={`flex h-10 w-10 items-center justify-center rounded-full text-xs font-semibold backdrop-blur-md transition-all duration-200 sm:h-12 sm:w-12 sm:text-sm ${
+                    isSelected
+                      ? 'bg-white/20 text-white ring-2 ring-white shadow-[0_0_22px_rgba(255,255,255,0.28)]'
+                      : 'bg-white/10 text-white/75 ring-1 ring-white/20 hover:bg-white/15 hover:text-white'
+                  }`}
+                >
+                  {size}
+                </motion.button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Bottom Editorial Bar */}
+        <div className="relative z-20 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-7">
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={activeProduct.id}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -10 }}
+                transition={{ duration: 0.28 }}
+              >
+                <div className="flex items-baseline gap-3">
+                  <h2 className="font-display text-lg font-bold tracking-[-0.03em] text-white sm:text-xl">
+                    {activeProduct.name}
+                  </h2>
+                  <span className="font-display text-lg font-bold tracking-[-0.03em] text-white sm:text-xl">
+                    ₹{activeProduct.price}
+                  </span>
+                </div>
+                <p className="mt-0.5 text-xs text-white/75 sm:text-sm">
+                  {activeProduct.shortSpec}
+                </p>
+              </motion.div>
+            </AnimatePresence>
+
+            <motion.button
+              type="button"
+              whileHover={{ scale: 1.03 }}
+              whileTap={{ scale: 0.97 }}
+              onClick={() => onAddToCart(activeProduct, selectedSize, 1)}
+              className="inline-flex w-fit items-center justify-center rounded-full bg-white px-6 py-3 text-sm font-semibold text-[#0B090A] shadow-[0_10px_28px_-6px_rgba(0,0,0,0.45)] transition-colors hover:bg-white/95"
+            >
+              Add to Cart — {selectedSize}
+            </motion.button>
+          </div>
+
+          <div className="flex items-center justify-between gap-4 sm:justify-end">
+            <span className="font-display text-sm font-semibold tracking-tight text-white/90">
+              {activeProduct.slideNumber}{' '}
+              <span className="text-white/45">/ 0{totalSlides}</span>
+            </span>
+
+            <div className="flex items-center gap-2.5">
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.92 }}
+                onClick={handlePrev}
+                aria-label="Previous drop"
+                className="flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-white ring-1 ring-white/20 backdrop-blur-md transition-colors hover:bg-white/20"
+              >
+                <ArrowLeft className="h-4 w-4" />
+              </motion.button>
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.92 }}
+                onClick={handleNext}
+                aria-label="Next drop"
+                className="flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-white ring-1 ring-white/20 backdrop-blur-md transition-colors hover:bg-white/20"
+              >
+                <ArrowRight className="h-4 w-4" />
+              </motion.button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
