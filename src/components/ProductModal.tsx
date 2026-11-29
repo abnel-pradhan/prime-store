@@ -1,4 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion';
+import type { Variants } from 'framer-motion';
 import { CheckCircle2, Layers, Minus, Plus, Ruler, ShoppingBag, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { SIZE_GUIDE } from '../data/products';
@@ -10,6 +11,20 @@ interface ProductModalProps {
   onAddToCart: (product: Product, size: TeeSize, quantity: number) => void;
 }
 
+const staggerContainer: Variants = {
+  hidden: {},
+  show: {
+    transition: {
+      staggerChildren: 0.05,
+    },
+  },
+};
+
+const fadeUp: Variants = {
+  hidden: { opacity: 0, y: 14 },
+  show: { opacity: 1, y: 0, transition: { duration: 0.3, ease: 'easeOut' } },
+};
+
 export function ProductModal({
   product,
   onClose,
@@ -17,11 +32,13 @@ export function ProductModal({
 }: ProductModalProps) {
   const [selectedSize, setSelectedSize] = useState<TeeSize>('L');
   const [quantity, setQuantity] = useState<number>(1);
+  const [addedToCart, setAddedToCart] = useState(false);
 
   useEffect(() => {
     if (!product) return;
     setSelectedSize('L');
     setQuantity(1);
+    setAddedToCart(false);
   }, [product]);
 
   useEffect(() => {
@@ -40,13 +57,14 @@ export function ProductModal({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B090A]/55 p-4 backdrop-blur-sm"
+          transition={{ duration: 0.2 }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B090A]/65 p-4 backdrop-blur-md"
           onClick={onClose}
         >
           <motion.div
-            initial={{ opacity: 0, scale: 0.94, y: 20 }}
+            initial={{ opacity: 0, scale: 0.94, y: 16 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.94, y: 20 }}
+            exit={{ opacity: 0, scale: 0.96, y: 10 }}
             transition={{ type: 'spring', stiffness: 320, damping: 28 }}
             onClick={(e) => e.stopPropagation()}
             className="relative max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-3xl border border-[#D3D3D3] bg-[#FFFFFF] shadow-2xl"
@@ -67,14 +85,20 @@ export function ProductModal({
                   {product.badge}
                 </span>
 
-                <motion.img
-                  initial={{ y: 8, opacity: 0 }}
-                  animate={{ y: 0, opacity: 1 }}
-                  transition={{ duration: 0.35 }}
-                  src={product.image}
-                  alt={product.name}
-                  className="relative z-10 h-64 w-auto object-contain drop-shadow-[0_24px_30px_rgba(11,9,10,0.2)] sm:h-80"
-                />
+                <motion.div
+                  className="relative group"
+                  initial={{ scale: 0.92, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+                >
+                  <motion.img
+                    src={product.image}
+                    alt={product.name}
+                    whileHover={{ scale: 1.05 }}
+                    transition={{ duration: 0.35, ease: 'easeOut' }}
+                    className="relative z-10 h-64 w-auto object-contain drop-shadow-[0_24px_30px_rgba(11,9,10,0.2)] sm:h-80"
+                  />
+                </motion.div>
 
                 <p className="mt-4 text-center text-xs text-[#6B6B6B]">
                   {product.stockNote}
@@ -82,16 +106,21 @@ export function ProductModal({
               </div>
 
               {/* Right Details & Size Selector */}
-              <div className="flex flex-col justify-between bg-[#F5F3F4] p-6 sm:p-8 md:col-span-7">
+              <motion.div
+                className="flex flex-col justify-between bg-[#F5F3F4] p-6 sm:p-8 md:col-span-7"
+                variants={staggerContainer}
+                initial="hidden"
+                animate="show"
+              >
                 <div>
-                  <p className="text-xs font-medium text-[#6B6B6B]">
+                  <motion.p variants={fadeUp} className="text-xs font-medium text-[#6B6B6B]">
                     Drop {product.slideNumber} • {product.colorway}
-                  </p>
-                  <h2 className="font-display mt-1.5 text-2xl font-bold tracking-[-0.03em] text-[#0B090A] sm:text-3xl">
+                  </motion.p>
+                  <motion.h2 variants={fadeUp} className="font-display mt-1.5 text-2xl font-bold tracking-[-0.03em] text-[#0B090A] sm:text-3xl">
                     {product.name}
-                  </h2>
+                  </motion.h2>
 
-                  <div className="mt-4 flex items-baseline gap-3">
+                  <motion.div variants={fadeUp} className="mt-4 flex items-baseline gap-3">
                     <span className="font-display text-3xl font-bold tracking-[-0.03em] text-[#0B090A]">
                       ₹{product.price}
                     </span>
@@ -103,14 +132,14 @@ export function ProductModal({
                     <span className="rounded-full border border-[#D3D3D3] bg-[#FFFFFF] px-3 py-0.5 text-xs font-medium text-[#161A1D]">
                       Prepaid Exclusive
                     </span>
-                  </div>
+                  </motion.div>
 
-                  <p className="mt-4 text-sm leading-relaxed text-[#6B6B6B]">
+                  <motion.p variants={fadeUp} className="mt-4 text-sm leading-relaxed text-[#6B6B6B]">
                     {product.description}
-                  </p>
+                  </motion.p>
 
                   {/* Size Selector */}
-                  <div className="mt-6">
+                  <motion.div variants={fadeUp} className="mt-6">
                     <div className="mb-2.5 flex items-center justify-between">
                       <span className="text-xs font-semibold text-[#0B090A]">
                         Select Size
@@ -126,9 +155,12 @@ export function ProductModal({
                       {product.sizes.map((size) => {
                         const isSelected = selectedSize === size;
                         return (
-                          <button
+                          <motion.button
                             key={size}
                             type="button"
+                            whileHover={{ scale: 1.02 }}
+                            whileTap={{ scale: 0.95 }}
+                            transition={{ type: 'spring', stiffness: 450, damping: 25 }}
                             onClick={() => setSelectedSize(size)}
                             className={`flex flex-col items-center justify-center rounded-2xl border py-2.5 transition-all ${
                               isSelected
@@ -146,14 +178,14 @@ export function ProductModal({
                             >
                               Chest {SIZE_GUIDE[size].chest}
                             </span>
-                          </button>
+                          </motion.button>
                         );
                       })}
                     </div>
-                  </div>
+                  </motion.div>
 
                   {/* Fabric Specifications */}
-                  <div className="mt-6 rounded-2xl border border-[#D3D3D3] bg-[#FFFFFF] p-4">
+                  <motion.div variants={fadeUp} className="mt-6 rounded-2xl border border-[#D3D3D3] bg-[#FFFFFF] p-4">
                     <div className="mb-3 flex items-center gap-2 text-xs font-semibold text-[#0B090A]">
                       <Layers className="h-4 w-4 text-[#BA181B]" />
                       Fabric & Print Specs
@@ -173,11 +205,11 @@ export function ProductModal({
                         </div>
                       ))}
                     </div>
-                  </div>
+                  </motion.div>
                 </div>
 
                 {/* Quantity & Add to Cart */}
-                <div className="mt-6 flex flex-col gap-3 border-t border-[#D3D3D3] pt-5 sm:flex-row sm:items-center">
+                <motion.div variants={fadeUp} className="mt-6 flex flex-col gap-3 border-t border-[#D3D3D3] pt-5 sm:flex-row sm:items-center">
                   <div className="inline-flex items-center justify-between rounded-full border border-[#D3D3D3] bg-[#FFFFFF] px-4 py-2 sm:w-36">
                     <button
                       type="button"
@@ -203,18 +235,27 @@ export function ProductModal({
                   <motion.button
                     type="button"
                     whileHover={{ scale: 1.02 }}
-                    whileTap={{ scale: 0.98 }}
+                    whileTap={{ scale: 0.95 }}
+                    transition={{ type: 'spring', stiffness: 450, damping: 25 }}
                     onClick={() => {
                       onAddToCart(product, selectedSize, quantity);
-                      onClose();
+                      setAddedToCart(true);
+                      setTimeout(() => {
+                        setAddedToCart(false);
+                        onClose();
+                      }, 900);
                     }}
-                    className="inline-flex flex-1 items-center justify-center gap-2 rounded-full bg-[#161A1D] px-6 py-3.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#BA181B]"
+                    className={`inline-flex flex-1 items-center justify-center gap-2 rounded-full px-6 py-3.5 text-sm font-semibold shadow-sm transition-colors ${
+                      addedToCart
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-[#161A1D] text-white hover:bg-[#BA181B]'
+                    }`}
                   >
                     <ShoppingBag className="h-4 w-4" />
-                    Add to Cart — ₹{product.price * quantity}
+                    {addedToCart ? 'Added ✓' : `Add to Cart — ₹${product.price * quantity}`}
                   </motion.button>
-                </div>
-              </div>
+                </motion.div>
+              </motion.div>
             </div>
           </motion.div>
         </motion.div>

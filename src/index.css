@@ -32,3 +32,23 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #ba181b;
 }
+
+@keyframes prime-marquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.animate-prime-marquee {
+  display: flex;
+  width: max-content;
+  animation: prime-marquee 26s linear infinite;
+  will-change: transform;
+}
+
+.marquee-wrapper:hover .animate-prime-marquee {
+  animation-play-state: paused;
+}

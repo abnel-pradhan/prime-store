@@ -21,6 +21,22 @@ export function ProductCard({
   onAddToCart,
 }: ProductCardProps) {
   const [imageDot, setImageDot] = useState<number>(0);
+  const [heartPop, setHeartPop] = useState(false);
+  const [addedToCart, setAddedToCart] = useState(false);
+
+  const handleWishlist = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    onToggleWishlist(product.id);
+    setHeartPop(true);
+    setTimeout(() => setHeartPop(false), 400);
+  };
+
+  const handleAddToCart = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    onAddToCart(product);
+    setAddedToCart(true);
+    setTimeout(() => setAddedToCart(false), 900);
+  };
 
   return (
     <div
@@ -34,12 +50,15 @@ export function ProductCard({
           {product.badge}
         </span>
 
-        <button
+        <motion.button
           type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onToggleWishlist(product.id);
-          }}
+          onClick={handleWishlist}
+          animate={heartPop ? { scale: [1, 1.4, 1] } : { scale: 1 }}
+          transition={
+            heartPop
+              ? { type: 'spring', stiffness: 500, damping: 18, duration: 0.4 }
+              : { type: 'spring', stiffness: 450, damping: 25 }
+          }
           aria-label={
             isWishlisted
               ? `Remove ${product.name} from wishlist`
@@ -52,7 +71,7 @@ export function ProductCard({
               isWishlisted ? 'scale-110 fill-[#BA181B] text-[#BA181B]' : ''
             }`}
           />
-        </button>
+        </motion.button>
       </div>
 
       {/* Image Area: Generous clean whitespace, soft drop shadow, pagination dots */}
@@ -69,15 +88,17 @@ export function ProductCard({
         aria-label={`Quick view ${product.name}`}
         className="group relative my-4 flex flex-1 cursor-pointer flex-col items-center justify-center py-3"
       >
-        <img
+        <motion.img
           src={product.image}
           alt={product.name}
-          className={`h-52 w-auto object-contain drop-shadow-[0_18px_22px_rgba(11,9,10,0.16)] transition-transform duration-500 ease-out sm:h-56 ${
+          whileHover={{ scale: 1.05 }}
+          transition={{ duration: 0.3, ease: 'easeOut' }}
+          className={`h-52 w-auto object-contain drop-shadow-[0_18px_22px_rgba(11,9,10,0.16)] sm:h-56 ${
             imageDot === 1
               ? 'scale-105'
               : imageDot === 2
                 ? 'scale-95'
-                : 'group-hover:scale-105'
+                : ''
           }`}
         />
 
@@ -105,7 +126,7 @@ export function ProductCard({
         </div>
       </div>
 
-      {/* Info Area: Bold Host Grotesk title, 2-line description, star rating */}
+      {/* Info Area */}
       <div
         onClick={() => onQuickView(product)}
         className="cursor-pointer space-y-1.5"
@@ -141,28 +162,32 @@ export function ProductCard({
         {isCenter ? (
           <motion.button
             type="button"
-            whileHover={{ scale: 1.03 }}
-            whileTap={{ scale: 0.97 }}
-            onClick={(e) => {
-              e.stopPropagation();
-              onAddToCart(product);
-            }}
-            className="inline-flex items-center gap-2 rounded-full bg-[#161A1D] px-5 py-2.5 text-xs font-semibold text-white transition-colors duration-200 hover:bg-[#BA181B]"
+            whileHover={{ scale: 1.02 }}
+            whileTap={{ scale: 0.95 }}
+            transition={{ type: 'spring', stiffness: 450, damping: 25 }}
+            onClick={handleAddToCart}
+            className={`inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-xs font-semibold transition-colors duration-200 ${
+              addedToCart
+                ? 'bg-emerald-600 text-white'
+                : 'bg-[#161A1D] text-white hover:bg-[#BA181B]'
+            }`}
           >
             <ShoppingBag className="h-3.5 w-3.5" />
-            Add to Cart
+            {addedToCart ? 'Added ✓' : 'Add to Cart'}
           </motion.button>
         ) : (
           <motion.button
             type="button"
             whileHover={{ scale: 1.06 }}
             whileTap={{ scale: 0.94 }}
-            onClick={(e) => {
-              e.stopPropagation();
-              onAddToCart(product);
-            }}
+            transition={{ type: 'spring', stiffness: 450, damping: 25 }}
+            onClick={handleAddToCart}
             aria-label={`Add ${product.name} to cart`}
-            className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-[#161A1D] text-white transition-colors duration-200 hover:bg-[#BA181B]"
+            className={`inline-flex h-10 w-10 items-center justify-center rounded-xl transition-colors duration-200 ${
+              addedToCart
+                ? 'bg-emerald-600 text-white'
+                : 'bg-[#161A1D] text-white hover:bg-[#BA181B]'
+            }`}
           >
             <ShoppingBag className="h-4 w-4" />
           </motion.button>

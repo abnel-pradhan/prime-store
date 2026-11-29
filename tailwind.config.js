@@ -21,6 +21,7 @@ export default {
       fontFamily: {
         serif: ['"Instrument Serif"', 'Georgia', 'serif'],
         sans: ['Inter', 'system-ui', 'sans-serif'],
+        display: ['Syncopate', 'system-ui', 'sans-serif'],
       },
       boxShadow: {
         'card-center': '0 28px 64px -20px rgba(11, 9, 10, 0.16), 0 8px 24px -8px rgba(11, 9, 10, 0.08)',

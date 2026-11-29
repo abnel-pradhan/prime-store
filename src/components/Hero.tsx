@@ -12,6 +12,7 @@ interface HeroProps {
 export function Hero({ onAddToCart, onQuickViewProduct }: HeroProps) {
   const [activeIndex, setActiveIndex] = useState<number>(0);
   const [selectedSize, setSelectedSize] = useState<TeeSize>('L');
+  const [addedToCart, setAddedToCart] = useState(false);
 
   const activeProduct = PRODUCTS[activeIndex];
   const totalSlides = PRODUCTS.length;
@@ -72,15 +73,15 @@ export function Hero({ onAddToCart, onQuickViewProduct }: HeroProps) {
 
       {/* Main Hero Canvas */}
       <div className="relative z-10 mx-auto flex h-full max-w-7xl flex-col justify-between px-5 pb-7 pt-20 sm:px-8 sm:pb-10 sm:pt-24">
-        {/* Top Left Editorial Headline */}
-        <div className="relative z-20 max-w-xl">
+        {/* Top Left Editorial Headline — kinetic mask-reveal */}
+        <div className="relative z-20 max-w-xl overflow-hidden">
           <AnimatePresence mode="wait" initial={false}>
             <motion.h1
               key={activeProduct.id}
-              initial={{ opacity: 0, y: 24 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -18 }}
-              transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+              initial={{ y: '110%' }}
+              animate={{ y: '0%' }}
+              exit={{ y: '-110%' }}
+              transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
               className="font-display text-3xl font-bold leading-[1.08] tracking-[-0.03em] text-white sm:text-5xl lg:text-[54px]"
             >
               {activeProduct.name}
@@ -226,7 +227,9 @@ export function Hero({ onAddToCart, onQuickViewProduct }: HeroProps) {
                 <motion.button
                   key={size}
                   type="button"
-                  whileTap={{ scale: 0.92 }}
+                  whileHover={{ scale: 1.02 }}
+                  whileTap={{ scale: 0.95 }}
+                  transition={{ type: 'spring', stiffness: 450, damping: 25 }}
                   onClick={() => setSelectedSize(size)}
                   aria-pressed={isSelected}
                   className={`flex h-10 w-10 items-center justify-center rounded-full text-xs font-semibold backdrop-blur-md transition-all duration-200 sm:h-12 sm:w-12 sm:text-sm ${
@@ -269,12 +272,21 @@ export function Hero({ onAddToCart, onQuickViewProduct }: HeroProps) {
 
             <motion.button
               type="button"
-              whileHover={{ scale: 1.03 }}
-              whileTap={{ scale: 0.97 }}
-              onClick={() => onAddToCart(activeProduct, selectedSize, 1)}
-              className="inline-flex w-fit items-center justify-center rounded-full bg-white px-6 py-3 text-sm font-semibold text-[#0B090A] shadow-[0_10px_28px_-6px_rgba(0,0,0,0.45)] transition-colors hover:bg-white/95"
+              whileHover={{ scale: 1.02 }}
+              whileTap={{ scale: 0.95 }}
+              transition={{ type: 'spring', stiffness: 450, damping: 25 }}
+              onClick={() => {
+                onAddToCart(activeProduct, selectedSize, 1);
+                setAddedToCart(true);
+                setTimeout(() => setAddedToCart(false), 900);
+              }}
+              className={`inline-flex w-fit items-center justify-center rounded-full px-6 py-3 text-sm font-semibold shadow-[0_10px_28px_-6px_rgba(0,0,0,0.45)] transition-colors ${
+                addedToCart
+                  ? 'bg-emerald-500 text-white'
+                  : 'bg-white text-[#0B090A] hover:bg-white/95'
+              }`}
             >
-              Add to Cart — {selectedSize}
+              {addedToCart ? 'Added ✓' : `Add to Cart — ${selectedSize}`}
             </motion.button>
           </div>
 
@@ -287,7 +299,9 @@ export function Hero({ onAddToCart, onQuickViewProduct }: HeroProps) {
             <div className="flex items-center gap-2.5">
               <motion.button
                 type="button"
-                whileTap={{ scale: 0.92 }}
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.95 }}
+                transition={{ type: 'spring', stiffness: 450, damping: 25 }}
                 onClick={handlePrev}
                 aria-label="Previous drop"
                 className="flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-white ring-1 ring-white/20 backdrop-blur-md transition-colors hover:bg-white/20"
@@ -296,7 +310,9 @@ export function Hero({ onAddToCart, onQuickViewProduct }: HeroProps) {
               </motion.button>
               <motion.button
                 type="button"
-                whileTap={{ scale: 0.92 }}
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.95 }}
+                transition={{ type: 'spring', stiffness: 450, damping: 25 }}
                 onClick={handleNext}
                 aria-label="Next drop"
                 className="flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-white ring-1 ring-white/20 backdrop-blur-md transition-colors hover:bg-white/20"

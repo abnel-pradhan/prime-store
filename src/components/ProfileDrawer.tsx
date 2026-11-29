@@ -7,12 +7,13 @@ import {
   LogOut,
   MapPin,
   Package,
+  Percent,
   ShoppingBag,
   Truck,
   User,
   X,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { PRODUCTS } from '../data/products';
 import { supabase } from '../lib/supabaseClient';
@@ -22,9 +23,11 @@ interface ProfileDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   onAddToCart: (product: Product, size: TeeSize, quantity?: number) => void;
+  onOpenAffiliate: () => void;
 }
 
 type Tab = 'profile' | 'wishlist' | 'orders';
+type AuthMode = 'signin' | 'signup' | 'forgot' | 'reset';
 
 interface OrderItem {
   productId?: string;
@@ -78,35 +81,49 @@ export function ProfileDrawer({
   isOpen,
   onClose,
   onAddToCart,
+  onOpenAffiliate,
 }: ProfileDrawerProps) {
   const { user, wishlist, pastOrders, toggleWishlist, signOut } = useAuth();
   const [activeTab, setActiveTab] = useState<Tab>('profile');
-  const [selectedOrder, setSelectedOrder] = useState<DetailedOrder | null>(
-    null
-  );
-  const [isSignUp, setIsSignUp] = useState(false);
+  const [selectedOrder, setSelectedOrder] = useState<DetailedOrder | null>(null);
+  const [authMode, setAuthMode] = useState<AuthMode>('signin');
 
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
   const [authError, setAuthError] = useState('');
   const [authMessage, setAuthMessage] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  // Listen for PASSWORD_RECOVERY event and switch to reset mode
+  useEffect(() => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
+      if (event === 'PASSWORD_RECOVERY') {
+        setAuthMode('reset');
+      }
+    });
+    return () => subscription.unsubscribe();
+  }, []);
 
   if (!isOpen) return null;
 
   const wishlistedProducts = PRODUCTS.filter((p) => wishlist.includes(p.id));
   const orders = (pastOrders || []) as unknown as DetailedOrder[];
 
-  const handleAuthSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const clearAuth = () => {
     setAuthError('');
     setAuthMessage('');
+  };
+
+  const handleAuthSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    clearAuth();
     setSubmitting(true);
 
     try {
-      if (isSignUp) {
+      if (authMode === 'signup') {
         if (!/^[6-9]\d{9}$/.test(phone.trim())) {
           setAuthError('Please enter a valid 10-digit Indian mobile number.');
           setSubmitting(false);
@@ -141,12 +158,35 @@ export function ProfileDrawer({
         setAuthMessage(
           'Verification link sent! Please check your email and verify your account before signing in.'
         );
-      } else {
+      } else if (authMode === 'signin') {
         const { error } = await supabase.auth.signInWithPassword({
           email: email.trim(),
           password,
         });
         if (error) throw error;
+      } else if (authMode === 'forgot') {
+        const { error } = await supabase.auth.resetPasswordForEmail(
+          email.trim(),
+          { redirectTo: window.location.origin }
+        );
+        if (error) throw error;
+        setAuthMessage(
+          'Password reset link sent! Check your inbox and click the link to reset your password.'
+        );
+      } else if (authMode === 'reset') {
+        if (newPassword.length < 6) {
+          setAuthError('Password must be at least 6 characters.');
+          setSubmitting(false);
+          return;
+        }
+        const { error } = await supabase.auth.updateUser({ password: newPassword });
+        if (error) throw error;
+        setAuthMessage('Password updated successfully! You are now signed in.');
+        setNewPassword('');
+        setTimeout(() => {
+          setAuthMode('signin');
+          clearAuth();
+        }, 2000);
       }
     } catch (err: unknown) {
       setAuthError(
@@ -157,13 +197,22 @@ export function ProfileDrawer({
     }
   };
 
+  // Determine header label
+  const headerLabel = () => {
+    if (user && authMode !== 'reset') return 'Your Account';
+    if (authMode === 'signup') return 'Create Account';
+    if (authMode === 'forgot') return 'Reset Password';
+    if (authMode === 'reset') return 'Set New Password';
+    return 'Sign In';
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm">
       <div className="flex h-full w-full max-w-md flex-col bg-[#F5F3F4] text-[#0B090A] shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-black/10 px-6 py-5">
           <h2 className="font-serif text-2xl tracking-tight">
-            {user ? 'Your Account' : isSignUp ? 'Create Account' : 'Sign In'}
+            {headerLabel()}
           </h2>
           <button
             type="button"
@@ -178,18 +227,21 @@ export function ProfileDrawer({
           </button>
         </div>
 
-        {/* Body */}
-        {!user ? (
+        {/* Body: show auth forms when user is not signed in, OR when in reset mode */}
+        {(!user || authMode === 'reset') ? (
           <form
             onSubmit={handleAuthSubmit}
             className="flex flex-1 flex-col gap-4 overflow-y-auto p-6"
           >
-            <p className="text-sm text-black/65">
-              Sign in with your NewarPrime / Prime Store account to sync your
-              wishlist and track past orders.
-            </p>
+            {authMode !== 'reset' && (
+              <p className="text-sm text-black/65">
+                Sign in with your NewarPrime / Prime Store account to sync your
+                wishlist and track past orders.
+              </p>
+            )}
 
-            {isSignUp && (
+            {/* SIGNUP extra fields */}
+            {authMode === 'signup' && (
               <>
                 <div>
                   <label className="mb-1 block text-xs font-medium uppercase tracking-wider text-black/60">
@@ -214,9 +266,7 @@ export function ProfileDrawer({
                     required
                     maxLength={10}
                     value={phone}
-                    onChange={(e) =>
-                      setPhone(e.target.value.replace(/\D/g, ''))
-                    }
+                    onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))}
                     placeholder="10-digit Mobile Number"
                     className="w-full rounded-lg border border-black/15 bg-white px-4 py-2.5 text-sm outline-none focus:border-[#0B090A]"
                   />
@@ -224,34 +274,72 @@ export function ProfileDrawer({
               </>
             )}
 
-            <div>
-              <label className="mb-1 block text-xs font-medium uppercase tracking-wider text-black/60">
-                Email
-              </label>
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@example.com"
-                className="w-full rounded-lg border border-black/15 bg-white px-4 py-2.5 text-sm outline-none focus:border-[#0B090A]"
-              />
-            </div>
+            {/* RESET MODE — only new password */}
+            {authMode === 'reset' ? (
+              <div>
+                <label className="mb-1 block text-xs font-medium uppercase tracking-wider text-black/60">
+                  New Password
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Minimum 6 characters"
+                  className="w-full rounded-lg border border-black/15 bg-white px-4 py-2.5 text-sm outline-none focus:border-[#0B090A]"
+                />
+              </div>
+            ) : (
+              <>
+                {/* Email — shown for signin / signup / forgot */}
+                <div>
+                  <label className="mb-1 block text-xs font-medium uppercase tracking-wider text-black/60">
+                    Email
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="you@example.com"
+                    className="w-full rounded-lg border border-black/15 bg-white px-4 py-2.5 text-sm outline-none focus:border-[#0B090A]"
+                  />
+                </div>
 
-            <div>
-              <label className="mb-1 block text-xs font-medium uppercase tracking-wider text-black/60">
-                Password
-              </label>
-              <input
-                type="password"
-                required
-                minLength={6}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                className="w-full rounded-lg border border-black/15 bg-white px-4 py-2.5 text-sm outline-none focus:border-[#0B090A]"
-              />
-            </div>
+                {/* Password — only for signin / signup */}
+                {(authMode === 'signin' || authMode === 'signup') && (
+                  <div>
+                    <div className="mb-1 flex items-center justify-between">
+                      <label className="text-xs font-medium uppercase tracking-wider text-black/60">
+                        Password
+                      </label>
+                      {authMode === 'signin' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAuthMode('forgot');
+                            clearAuth();
+                          }}
+                          className="text-[11px] font-medium text-[#BA181B] hover:underline underline-offset-2"
+                        >
+                          Forgot password?
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      type="password"
+                      required
+                      minLength={6}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="••••••••"
+                      className="w-full rounded-lg border border-black/15 bg-white px-4 py-2.5 text-sm outline-none focus:border-[#0B090A]"
+                    />
+                  </div>
+                )}
+              </>
+            )}
 
             {authError && (
               <p className="rounded-lg bg-[#BA181B]/10 px-3 py-2 text-xs font-medium text-[#BA181B]">
@@ -271,24 +359,43 @@ export function ProfileDrawer({
             >
               {submitting
                 ? 'Please wait...'
-                : isSignUp
+                : authMode === 'signup'
                   ? 'Create Account'
-                  : 'Sign In'}
+                  : authMode === 'forgot'
+                    ? 'Send Reset Link'
+                    : authMode === 'reset'
+                      ? 'Update Password'
+                      : 'Sign In'}
             </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                setIsSignUp(!isSignUp);
-                setAuthError('');
-                setAuthMessage('');
-              }}
-              className="mt-2 text-center text-xs font-medium text-black/70 underline-offset-4 hover:underline"
-            >
-              {isSignUp
-                ? 'Already have an account? Sign in'
-                : "Don't have an account? Create one"}
-            </button>
+            {/* Toggle links */}
+            {authMode === 'signin' && (
+              <button
+                type="button"
+                onClick={() => { setAuthMode('signup'); clearAuth(); }}
+                className="mt-2 text-center text-xs font-medium text-black/70 underline-offset-4 hover:underline"
+              >
+                Don&apos;t have an account? Create one
+              </button>
+            )}
+            {authMode === 'signup' && (
+              <button
+                type="button"
+                onClick={() => { setAuthMode('signin'); clearAuth(); }}
+                className="mt-2 text-center text-xs font-medium text-black/70 underline-offset-4 hover:underline"
+              >
+                Already have an account? Sign in
+              </button>
+            )}
+            {(authMode === 'forgot') && (
+              <button
+                type="button"
+                onClick={() => { setAuthMode('signin'); clearAuth(); }}
+                className="mt-2 text-center text-xs font-medium text-black/70 underline-offset-4 hover:underline"
+              >
+                ← Back to Sign In
+              </button>
+            )}
           </form>
         ) : (
           <>
@@ -356,6 +463,24 @@ export function ProfileDrawer({
                       </p>
                     )}
                   </div>
+
+                  {/* Affiliate card */}
+                  <button
+                    type="button"
+                    onClick={onOpenAffiliate}
+                    className="flex w-full items-center gap-3 rounded-xl border border-[#BA181B]/20 bg-[#BA181B]/5 p-4 text-left transition hover:border-[#BA181B]/40 hover:bg-[#BA181B]/10"
+                  >
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#BA181B]/15">
+                      <Percent className="h-4 w-4 text-[#BA181B]" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs font-bold text-[#BA181B]">Earn 10%</p>
+                      <p className="text-sm font-semibold text-[#0B090A] truncate">
+                        Join Prime Affiliates
+                      </p>
+                    </div>
+                    <ChevronRight className="h-4 w-4 shrink-0 text-[#BA181B]" />
+                  </button>
 
                   <button
                     type="button"

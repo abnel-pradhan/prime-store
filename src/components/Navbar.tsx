@@ -1,12 +1,13 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { Menu, ShoppingBag, User, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 interface NavbarProps {
   cartCount: number;
   onOpenCart: () => void;
   onOpenProfile: () => void;
   onOpenTrackOrder: () => void;
+  onOpenAffiliate: () => void;
 }
 
 export function Navbar({
@@ -14,9 +15,22 @@ export function Navbar({
   onOpenCart,
   onOpenProfile,
   onOpenTrackOrder,
+  onOpenAffiliate,
 }: NavbarProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [pastHero, setPastHero] = useState(false);
+  const prevCartCount = useRef(cartCount);
+  const [cartBounce, setCartBounce] = useState(false);
+
+  useEffect(() => {
+    const prev = prevCartCount.current;
+    prevCartCount.current = cartCount;
+    if (cartCount > prev) {
+      setCartBounce(true);
+      const t = setTimeout(() => setCartBounce(false), 500);
+      return () => clearTimeout(t);
+    }
+  }, [cartCount]);
 
   useEffect(() => {
     const updateScrollState = () => {
@@ -90,7 +104,10 @@ export function Navbar({
           </button>
           <button
             type="button"
-            onClick={() => handleNavClick('affiliate')}
+            onClick={() => {
+              setMobileOpen(false);
+              onOpenAffiliate();
+            }}
             className={`text-sm font-medium transition-colors ${
               pastHero
                 ? 'text-[#6B6B6B] hover:text-[#0B090A]'
@@ -114,10 +131,13 @@ export function Navbar({
 
         {/* Right Profile, Cart & Mobile Menu Toggle */}
         <div className="flex items-center gap-2.5">
-          <button
+          <motion.button
             type="button"
             onClick={onOpenProfile}
             aria-label="Account and Profile"
+            whileHover={{ scale: 1.02 }}
+            whileTap={{ scale: 0.95 }}
+            transition={{ type: 'spring', stiffness: 450, damping: 25 }}
             className={`inline-flex h-10 w-10 items-center justify-center rounded-full transition-all ${
               pastHero
                 ? 'border border-[#D3D3D3] bg-white text-[#0B090A] hover:border-[#BA181B] hover:text-[#BA181B]'
@@ -125,12 +145,15 @@ export function Navbar({
             }`}
           >
             <User className="h-[18px] w-[18px]" />
-          </button>
+          </motion.button>
 
-          <button
+          <motion.button
             type="button"
             onClick={onOpenCart}
             aria-label={`Open cart (${cartCount} items)`}
+            whileHover={{ scale: 1.02 }}
+            whileTap={{ scale: 0.95 }}
+            transition={{ type: 'spring', stiffness: 450, damping: 25 }}
             className={`relative inline-flex h-10 w-10 items-center justify-center rounded-full transition-all ${
               pastHero
                 ? 'border border-[#D3D3D3] bg-white text-[#0B090A] hover:border-[#BA181B] hover:text-[#BA181B]'
@@ -143,9 +166,13 @@ export function Navbar({
                 <motion.span
                   key={cartCount}
                   initial={{ scale: 0.6, opacity: 0 }}
-                  animate={{ scale: 1, opacity: 1 }}
+                  animate={
+                    cartBounce
+                      ? { scale: [1, 1.35, 1], opacity: 1 }
+                      : { scale: 1, opacity: 1 }
+                  }
                   exit={{ scale: 0.6, opacity: 0 }}
-                  transition={{ type: 'spring', stiffness: 450, damping: 24 }}
+                  transition={{ type: 'spring', stiffness: 450, damping: 20 }}
                   className={`absolute -right-1 -top-1 flex h-5 min-w-[20px] items-center justify-center rounded-full px-1 text-[11px] font-bold shadow-sm ${
                     pastHero
                       ? 'bg-[#BA181B] text-white'
@@ -156,7 +183,7 @@ export function Navbar({
                 </motion.span>
               )}
             </AnimatePresence>
-          </button>
+          </motion.button>
 
           <button
             type="button"
@@ -204,7 +231,10 @@ export function Navbar({
               </button>
               <button
                 type="button"
-                onClick={() => handleNavClick('affiliate')}
+                onClick={() => {
+                  setMobileOpen(false);
+                  onOpenAffiliate();
+                }}
                 className={`rounded-xl px-3 py-2.5 text-left text-sm font-medium ${
                   pastHero ? 'hover:bg-white' : 'hover:bg-white/10'
                 }`}

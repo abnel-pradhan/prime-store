@@ -119,18 +119,21 @@ export function FeaturedDropsCarousel({
           {FILTER_OPTIONS.map((filter) => {
             const isActive = activeFilter === filter;
             return (
-              <button
+              <motion.button
                 key={filter}
                 type="button"
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.95 }}
+                transition={{ type: 'spring', stiffness: 450, damping: 25 }}
                 onClick={() => handleFilterChange(filter)}
-                className={`rounded-full px-4 py-1.5 text-xs font-semibold tracking-wide border transition-all duration-200 ${
+                className={`rounded-full px-4 py-1.5 text-xs font-semibold tracking-wide border transition-colors duration-200 ${
                   isActive
                     ? 'bg-[#0B090A] text-white border-[#0B090A]'
                     : 'bg-white text-[#6B6B6B] border-[#D3D3D3] hover:border-[#BA181B] hover:text-[#BA181B]'
                 }`}
               >
                 {filter}
-              </button>
+              </motion.button>
             );
           })}
         </motion.div>

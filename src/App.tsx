@@ -1,18 +1,22 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { CheckCircle2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AffiliateBanner } from './components/AffiliateBanner';
+import { AffiliateModal } from './components/AffiliateModal';
+import { BrandMarquee } from './components/BrandMarquee';
 import { CartDrawer } from './components/CartDrawer';
 import { CheckoutModal } from './components/CheckoutModal';
 import { FeaturedDropsCarousel } from './components/FeaturedDropsCarousel';
 import { Footer } from './components/Footer';
 import { Hero } from './components/Hero';
 import { Navbar } from './components/Navbar';
+import { PrimeStandard } from './components/PrimeStandard';
 import { ProductModal } from './components/ProductModal';
 import { ProfileDrawer } from './components/ProfileDrawer';
+import { ShopTheLook } from './components/ShopTheLook';
 import { TrackOrderModal } from './components/TrackOrderModal';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { useReferral } from './hooks/useReferral';
+import { supabase } from './lib/supabaseClient';
 import type { CartItem, OrderRecord, Product, TeeSize } from './types/store';
 
 const CART_STORAGE_KEY = 'prime_store_cart';
@@ -43,9 +47,20 @@ function AppContent() {
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
   const [isTrackOpen, setIsTrackOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const [isAffiliateOpen, setIsAffiliateOpen] = useState(false);
   const [pendingCheckout, setPendingCheckout] = useState(false);
   const [trackOrderId, setTrackOrderId] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  // Listen for PASSWORD_RECOVERY event and auto-open profile drawer in reset mode
+  useEffect(() => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
+      if (event === 'PASSWORD_RECOVERY') {
+        setIsProfileOpen(true);
+      }
+    });
+    return () => subscription.unsubscribe();
+  }, []);
 
   // Auto-open Checkout right after the user signs in
   useEffect(() => {
@@ -177,6 +192,7 @@ function AppContent() {
           setTrackOrderId(null);
           setIsTrackOpen(true);
         }}
+        onOpenAffiliate={() => setIsAffiliateOpen(true)}
       />
 
       <main>
@@ -184,6 +200,10 @@ function AppContent() {
           onAddToCart={handleAddToCart}
           onQuickViewProduct={(product) => setActiveProduct(product)}
         />
+
+        <BrandMarquee />
+
+        <ShopTheLook onQuickView={(product) => setActiveProduct(product)} />
 
         <FeaturedDropsCarousel
           onQuickView={(prod) => setActiveProduct(prod)}
@@ -193,7 +213,7 @@ function AppContent() {
           }}
         />
 
-        <AffiliateBanner />
+        <PrimeStandard />
       </main>
 
       <Footer
@@ -228,6 +248,7 @@ function AppContent() {
             setPendingCheckout(false);
           }}
           onAddToCart={handleAddToCart}
+          onOpenAffiliate={() => setIsAffiliateOpen(true)}
         />
       )}
 
@@ -248,6 +269,11 @@ function AppContent() {
         isOpen={isTrackOpen}
         initialOrderId={trackOrderId}
         onClose={() => setIsTrackOpen(false)}
+      />
+
+      <AffiliateModal
+        isOpen={isAffiliateOpen}
+        onClose={() => setIsAffiliateOpen(false)}
       />
 
       <AnimatePresence>
