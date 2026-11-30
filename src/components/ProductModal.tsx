@@ -1,9 +1,19 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import type { Variants } from 'framer-motion';
-import { CheckCircle2, Layers, Minus, Plus, Ruler, ShoppingBag, X } from 'lucide-react';
+import { CheckCircle2, Heart, Layers, Minus, Plus, Ruler, ShoppingBag, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { useAuth } from '../context/AuthContext';
 import { SIZE_GUIDE } from '../data/products';
 import type { Product, TeeSize } from '../types/store';
+
+const ALL_SIZES: TeeSize[] = ['M', 'L', 'XL'];
+
+function getSizeStockCount(product: Product, size: TeeSize): number {
+  if (product.sizeStock) {
+    return Number(product.sizeStock[size] ?? 0);
+  }
+  return product.sizes.includes(size) ? 10 : 0;
+}
 
 interface ProductModalProps {
   product: Product | null;
@@ -30,18 +40,49 @@ export function ProductModal({
   onClose,
   onAddToCart,
 }: ProductModalProps) {
+  const { wishlist, toggleWishlist } = useAuth();
   const [selectedSize, setSelectedSize] = useState<TeeSize>('L');
   const [quantity, setQuantity] = useState<number>(1);
   const [addedToCart, setAddedToCart] = useState(false);
   const [activeImageIdx, setActiveImageIdx] = useState<number>(0);
+  const [heartPop, setHeartPop] = useState(false);
 
   useEffect(() => {
     if (!product) return;
-    setSelectedSize('L');
+    const firstAvailable =
+      ALL_SIZES.find((s) => getSizeStockCount(product, s) > 0) ?? 'L';
+    setSelectedSize(
+      getSizeStockCount(product, 'L') > 0 ? 'L' : firstAvailable
+    );
     setQuantity(1);
     setAddedToCart(false);
     setActiveImageIdx(0);
   }, [product]);
+
+  const isWishlisted = product ? wishlist.includes(product.id) : false;
+  const selectedSizeStock = product
+    ? getSizeStockCount(product, selectedSize)
+    : 0;
+  const anySizeInStock = product
+    ? ALL_SIZES.some((s) => getSizeStockCount(product, s) > 0)
+    : false;
+  const isOutOfStock =
+    !product || product.inStock === false || !anySizeInStock;
+
+  const handleWishlist = () => {
+    if (!product) return;
+    const willSave = !isWishlisted;
+    void toggleWishlist(product.id);
+    if (willSave) {
+      setHeartPop(true);
+      setTimeout(() => setHeartPop(false), 550);
+    }
+    window.dispatchEvent(
+      new CustomEvent('prime-wishlist-toast', {
+        detail: willSave ? 'Saved to Wishlist ♥' : 'Removed from Wishlist',
+      })
+    );
+  };
 
   useEffect(() => {
     if (!product) return;
@@ -79,14 +120,50 @@ export function ProductModal({
             onClick={(e) => e.stopPropagation()}
             className="relative max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-3xl border border-[#D3D3D3] bg-[#FFFFFF] shadow-2xl"
           >
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close product details"
-              className="absolute right-4 top-4 z-20 flex h-9 w-9 items-center justify-center rounded-full border border-[#D3D3D3] bg-[#F5F3F4] text-[#6B6B6B] transition-colors hover:border-[#BA181B] hover:text-[#BA181B]"
-            >
-              <X className="h-4 w-4" />
-            </button>
+            <div className="absolute right-4 top-4 z-20 flex items-center gap-2">
+              <motion.button
+                type="button"
+                onClick={handleWishlist}
+                animate={
+                  heartPop ? { scale: [1, 1.4, 0.9, 1.1, 1] } : { scale: 1 }
+                }
+                transition={
+                  heartPop
+                    ? { duration: 0.45, ease: 'easeOut' }
+                    : { type: 'spring', stiffness: 450, damping: 25 }
+                }
+                aria-label={
+                  isWishlisted ? 'Remove from wishlist' : 'Save to wishlist'
+                }
+                className="relative flex h-9 w-9 items-center justify-center rounded-full border border-[#D3D3D3] bg-[#F5F3F4] text-[#6B6B6B] transition-colors hover:border-[#BA181B] hover:text-[#BA181B]"
+              >
+                <AnimatePresence>
+                  {heartPop && (
+                    <motion.span
+                      initial={{ scale: 0.5, opacity: 0.85 }}
+                      animate={{ scale: 1.9, opacity: 0 }}
+                      exit={{ opacity: 0 }}
+                      transition={{ duration: 0.45, ease: 'easeOut' }}
+                      className="pointer-events-none absolute inset-0 rounded-full border-2 border-[#BA181B]"
+                    />
+                  )}
+                </AnimatePresence>
+                <Heart
+                  className={`h-4 w-4 transition-colors ${
+                    isWishlisted ? 'fill-[#BA181B] text-[#BA181B]' : ''
+                  }`}
+                />
+              </motion.button>
+
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close product details"
+                className="flex h-9 w-9 items-center justify-center rounded-full border border-[#D3D3D3] bg-[#F5F3F4] text-[#6B6B6B] transition-colors hover:border-[#BA181B] hover:text-[#BA181B]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
 
             <div className="grid grid-cols-1 md:grid-cols-12">
               {/* Left Multi-Image Gallery Stage */}
@@ -214,20 +291,27 @@ export function ProductModal({
                     </div>
 
                     <div className="grid grid-cols-3 gap-2.5">
-                      {product.sizes.map((size) => {
-                        const isSelected = selectedSize === size;
+                      {ALL_SIZES.map((size) => {
+                        const stock = getSizeStockCount(product, size);
+                        const sizeDisabled = stock <= 0;
+                        const isSelected = selectedSize === size && !sizeDisabled;
                         return (
                           <motion.button
                             key={size}
                             type="button"
-                            whileHover={{ scale: 1.02 }}
-                            whileTap={{ scale: 0.95 }}
+                            disabled={sizeDisabled}
+                            whileHover={sizeDisabled ? undefined : { scale: 1.02 }}
+                            whileTap={sizeDisabled ? undefined : { scale: 0.95 }}
                             transition={{ type: 'spring', stiffness: 450, damping: 25 }}
-                            onClick={() => setSelectedSize(size)}
+                            onClick={() => {
+                              if (!sizeDisabled) setSelectedSize(size);
+                            }}
                             className={`flex flex-col items-center justify-center rounded-2xl border py-2.5 transition-all ${
-                              isSelected
-                                ? 'border-[#161A1D] bg-[#161A1D] text-white shadow-sm'
-                                : 'border-[#D3D3D3] bg-[#FFFFFF] text-[#0B090A] hover:border-[#BA181B]'
+                              sizeDisabled
+                                ? 'cursor-not-allowed border-[#D3D3D3]/60 bg-[#F5F3F4] text-[#B1A7A6] line-through opacity-50'
+                                : isSelected
+                                  ? 'border-[#161A1D] bg-[#161A1D] text-white shadow-sm'
+                                  : 'border-[#D3D3D3] bg-[#FFFFFF] text-[#0B090A] hover:border-[#BA181B]'
                             }`}
                           >
                             <span className="font-display text-sm font-bold">
@@ -235,15 +319,25 @@ export function ProductModal({
                             </span>
                             <span
                               className={`text-[11px] ${
-                                isSelected ? 'text-white/80' : 'text-[#6B6B6B]'
+                                sizeDisabled
+                                  ? 'text-[#B1A7A6]'
+                                  : isSelected
+                                    ? 'text-white/80'
+                                    : 'text-[#6B6B6B]'
                               }`}
                             >
-                              Chest {SIZE_GUIDE[size].chest}
+                              {sizeDisabled ? 'Sold Out' : `Chest ${SIZE_GUIDE[size].chest}`}
                             </span>
                           </motion.button>
                         );
                       })}
                     </div>
+
+                    {!isOutOfStock && selectedSizeStock > 0 && selectedSizeStock <= 3 && (
+                      <p className="mt-2 text-xs font-semibold text-[#BA181B]">
+                        Only {selectedSizeStock} left in {selectedSize}
+                      </p>
+                    )}
                   </motion.div>
 
                   {/* Fabric Specifications */}
@@ -296,12 +390,12 @@ export function ProductModal({
 
                   <motion.button
                     type="button"
-                    disabled={product.inStock === false}
-                    whileHover={product.inStock === false ? undefined : { scale: 1.02 }}
-                    whileTap={product.inStock === false ? undefined : { scale: 0.95 }}
+                    disabled={isOutOfStock}
+                    whileHover={isOutOfStock ? undefined : { scale: 1.02 }}
+                    whileTap={isOutOfStock ? undefined : { scale: 0.95 }}
                     transition={{ type: 'spring', stiffness: 450, damping: 25 }}
                     onClick={() => {
-                      if (product.inStock === false) return;
+                      if (isOutOfStock) return;
                       onAddToCart(product, selectedSize, quantity);
                       setAddedToCart(true);
                       setTimeout(() => {
@@ -310,7 +404,7 @@ export function ProductModal({
                       }, 900);
                     }}
                     className={`inline-flex flex-1 items-center justify-center gap-2 rounded-full px-6 py-3.5 text-sm font-semibold shadow-sm transition-colors ${
-                      product.inStock === false
+                      isOutOfStock
                         ? 'cursor-not-allowed bg-[#D3D3D3] text-[#6B6B6B]'
                         : addedToCart
                           ? 'bg-emerald-600 text-white'
@@ -318,7 +412,7 @@ export function ProductModal({
                     }`}
                   >
                     <ShoppingBag className="h-4 w-4" />
-                    {product.inStock === false
+                    {isOutOfStock
                       ? 'Out of Stock'
                       : addedToCart
                         ? 'Added ✓'

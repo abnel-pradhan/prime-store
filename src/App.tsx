@@ -54,6 +54,7 @@ function AppContent() {
   const [pendingCheckout, setPendingCheckout] = useState(false);
   const [trackOrderId, setTrackOrderId] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [wishlistToast, setWishlistToast] = useState<string | null>(null);
 
   // Support opening Admin Panel via #admin hash when signed in as admin
   useEffect(() => {
@@ -113,6 +114,21 @@ function AppContent() {
     const timer = window.setTimeout(() => setToastMessage(null), 3200);
     return () => window.clearTimeout(timer);
   }, [toastMessage]);
+
+  useEffect(() => {
+    let timer: number | undefined;
+    const onWishlistToast = (e: Event) => {
+      const msg = (e as CustomEvent<string>).detail;
+      setWishlistToast(msg);
+      if (timer) window.clearTimeout(timer);
+      timer = window.setTimeout(() => setWishlistToast(null), 1800);
+    };
+    window.addEventListener('prime-wishlist-toast', onWishlistToast);
+    return () => {
+      window.removeEventListener('prime-wishlist-toast', onWishlistToast);
+      if (timer) window.clearTimeout(timer);
+    };
+  }, []);
 
   const cartCount = useMemo(
     () => cart.reduce((sum, item) => sum + item.quantity, 0),
@@ -310,6 +326,19 @@ function AppContent() {
           >
             <CheckCircle2 className="h-4 w-4 shrink-0 text-[#BA181B]" />
             <span className="truncate">{toastMessage}</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {wishlistToast && (
+          <motion.div
+            initial={{ opacity: 0, y: 20, scale: 0.95 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 16, scale: 0.95 }}
+            transition={{ type: 'spring', stiffness: 420, damping: 26 }}
+            className="fixed bottom-6 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-full bg-[#0B090A]/92 px-5 py-2.5 text-xs font-semibold text-white shadow-xl backdrop-blur-md"
+          >
+            <span>{wishlistToast}</span>
           </motion.div>
         )}
       </AnimatePresence>

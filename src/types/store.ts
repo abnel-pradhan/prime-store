@@ -1,6 +1,6 @@
 export type TeeSize = 'M' | 'L' | 'XL';
 
-export type ProductCategory = 'Streetwear' | 'Anime' | 'Minimal';
+export type ProductCategory = 'Streetwear' | 'Anime' | 'Minimal' | 'Faith';
 
 export interface FabricSpec {
   label: string;
@@ -38,6 +38,7 @@ export interface Product {
   gallery: string[];
   isTrending?: boolean;
   inStock?: boolean;
+  sizeStock?: Record<TeeSize, number>;
   heroBg?: string;
   sizes: TeeSize[];
   specs: FabricSpec[];

@@ -8,11 +8,19 @@ interface ShopTheLookProps {
 }
 
 export function ShopTheLook({ onQuickView }: ShopTheLookProps) {
-  const { products } = useProducts();
+  const { products, loading } = useProducts();
   const trending = products.filter((p) => p.isTrending).slice(0, 5);
   const lookProducts = trending.length > 0 ? trending : products.slice(0, 5);
-  const [activeIdx, setActiveIdx] = useState(Math.floor(lookProducts.length / 2));
+  const [activeIdx, setActiveIdx] = useState(0);
   const hoverTimeoutRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (lookProducts.length > 0) {
+      setActiveIdx((prev) =>
+        prev >= lookProducts.length ? Math.floor(lookProducts.length / 2) : prev
+      );
+    }
+  }, [lookProducts.length]);
 
   useEffect(() => {
     return () => {
@@ -21,6 +29,27 @@ export function ShopTheLook({ onQuickView }: ShopTheLookProps) {
       }
     };
   }, []);
+
+  if (loading && lookProducts.length === 0) {
+    return (
+      <section className="relative overflow-hidden bg-[#F5F3F4] py-20 sm:py-28">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <div className="mx-auto mb-12 max-w-md space-y-3 text-center">
+            <div className="mx-auto h-4 w-24 animate-pulse rounded-full bg-black/10" />
+            <div className="mx-auto h-9 w-64 animate-pulse rounded-full bg-black/10" />
+          </div>
+          <div className="flex h-[320px] items-center justify-center gap-6">
+            {[0, 1, 2].map((i) => (
+              <div
+                key={i}
+                className="h-72 w-48 animate-pulse rounded-2xl bg-black/10"
+              />
+            ))}
+          </div>
+        </div>
+      </section>
+    );
+  }
 
   if (lookProducts.length === 0) return null;
 

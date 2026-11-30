@@ -24,13 +24,26 @@ export function ProductCard({
   const [heartPop, setHeartPop] = useState(false);
   const [addedToCart, setAddedToCart] = useState(false);
 
-  const isOutOfStock = product.inStock === false;
+  const allSizesZero =
+    product.sizeStock != null &&
+    (['M', 'L', 'XL'] as const).every(
+      (s) => Number(product.sizeStock?.[s] ?? 0) <= 0
+    );
+  const isOutOfStock = product.inStock === false || allSizesZero;
 
   const handleWishlist = (e: React.MouseEvent) => {
     e.stopPropagation();
+    const willSave = !isWishlisted;
     onToggleWishlist(product.id);
-    setHeartPop(true);
-    setTimeout(() => setHeartPop(false), 400);
+    if (willSave) {
+      setHeartPop(true);
+      setTimeout(() => setHeartPop(false), 550);
+    }
+    window.dispatchEvent(
+      new CustomEvent('prime-wishlist-toast', {
+        detail: willSave ? 'Saved to Wishlist ♥' : 'Removed from Wishlist',
+      })
+    );
   };
 
   const handleAddToCart = (e: React.MouseEvent) => {
@@ -64,10 +77,12 @@ export function ProductCard({
         <motion.button
           type="button"
           onClick={handleWishlist}
-          animate={heartPop ? { scale: [1, 1.4, 1] } : { scale: 1 }}
+          animate={
+            heartPop ? { scale: [1, 1.4, 0.9, 1.1, 1] } : { scale: 1 }
+          }
           transition={
             heartPop
-              ? { type: 'spring', stiffness: 500, damping: 18, duration: 0.4 }
+              ? { duration: 0.45, ease: 'easeOut' }
               : { type: 'spring', stiffness: 450, damping: 25 }
           }
           aria-label={
@@ -75,11 +90,22 @@ export function ProductCard({
               ? `Remove ${product.name} from wishlist`
               : `Add ${product.name} to wishlist`
           }
-          className="flex h-8 w-8 items-center justify-center rounded-full text-[#6B6B6B] transition-colors hover:bg-[#F5F3F4] hover:text-[#BA181B]"
+          className="relative flex h-8 w-8 items-center justify-center rounded-full text-[#6B6B6B] transition-colors hover:bg-[#F5F3F4] hover:text-[#BA181B]"
         >
+          <AnimatePresence>
+            {heartPop && (
+              <motion.span
+                initial={{ scale: 0.5, opacity: 0.85 }}
+                animate={{ scale: 1.9, opacity: 0 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.45, ease: 'easeOut' }}
+                className="pointer-events-none absolute inset-0 rounded-full border-2 border-[#BA181B]"
+              />
+            )}
+          </AnimatePresence>
           <Heart
-            className={`h-4 w-4 transition-all ${
-              isWishlisted ? 'scale-110 fill-[#BA181B] text-[#BA181B]' : ''
+            className={`h-4 w-4 transition-colors ${
+              isWishlisted ? 'fill-[#BA181B] text-[#BA181B]' : ''
             }`}
           />
         </motion.button>

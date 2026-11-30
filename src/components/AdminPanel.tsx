@@ -1,23 +1,25 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  Check,
   CheckCircle2,
-  Database,
+  ChevronDown,
   Edit3,
   ImagePlus,
   Loader2,
+  Minus,
   Plus,
+  Search,
   ShieldCheck,
   Sparkles,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useProducts } from '../context/ProductsContext';
-import { PRODUCTS } from '../data/products';
 import { supabase } from '../lib/supabaseClient';
-import type { Product, ProductCategory } from '../types/store';
+import type { Product, ProductCategory, TeeSize } from '../types/store';
 
 export const ADMIN_EMAIL = 'abnelpradhan7@gmail.com';
 
@@ -74,7 +76,98 @@ const HERO_PRESETS: HeroPreset[] = [
 ];
 
 const BADGE_OPTIONS = ['NEW', 'TRENDING', 'LIMITED', 'BEST SELLER'] as const;
-const CATEGORY_OPTIONS: ProductCategory[] = ['Streetwear', 'Anime', 'Minimal'];
+const CATEGORY_OPTIONS: ProductCategory[] = [
+  'Streetwear',
+  'Anime',
+  'Minimal',
+  'Faith',
+];
+const ALL_SIZES: TeeSize[] = ['M', 'L', 'XL'];
+
+interface CustomDropdownProps<T extends string> {
+  label: string;
+  value: T;
+  options: readonly T[];
+  onChange: (val: T) => void;
+}
+
+function CustomDropdown<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: CustomDropdownProps<T>) {
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(e.target as Node)
+      ) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [open]);
+
+  return (
+    <div ref={containerRef} className="relative">
+      <label className="mb-1.5 block text-xs font-semibold text-[#0B090A]">
+        {label}
+      </label>
+      <button
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
+        className="flex min-h-[44px] w-full items-center justify-between rounded-xl border border-[#D3D3D3] bg-[#F5F3F4]/60 px-3.5 py-2.5 text-left text-sm font-medium text-[#0B090A] transition hover:border-[#0B090A] focus:border-[#0B090A] focus:outline-none"
+      >
+        <span>{value}</span>
+        <ChevronDown
+          className={`h-4 w-4 text-[#6B6B6B] transition-transform duration-200 ${
+            open ? 'rotate-180' : ''
+          }`}
+        />
+      </button>
+
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            initial={{ opacity: 0, y: -6, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -6, scale: 0.98 }}
+            transition={{ duration: 0.16, ease: 'easeOut' }}
+            className="absolute left-0 right-0 z-40 mt-1.5 overflow-hidden rounded-xl border border-[#D3D3D3] bg-white p-1 shadow-xl"
+          >
+            {options.map((opt) => {
+              const active = opt === value;
+              return (
+                <button
+                  key={opt}
+                  type="button"
+                  onClick={() => {
+                    onChange(opt);
+                    setOpen(false);
+                  }}
+                  className={`flex min-h-[44px] w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-medium transition ${
+                    active
+                      ? 'bg-[#0B090A] text-white'
+                      : 'text-[#0B090A] hover:bg-[#F5F3F4]'
+                  }`}
+                >
+                  <span>{opt}</span>
+                  {active && <Check className="h-4 w-4 text-[#BA181B]" />}
+                </button>
+              );
+            })}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
 
 interface FormState {
   id: string;
@@ -89,6 +182,7 @@ interface FormState {
   isTrending: boolean;
   heroBg: string;
   accentColor: string;
+  sizeStock: Record<TeeSize, number>;
   image: string;
   frontImage: string;
   modelImage: string;
@@ -108,6 +202,7 @@ const INITIAL_FORM: FormState = {
   isTrending: false,
   heroBg: HERO_PRESETS[0].gradient,
   accentColor: HERO_PRESETS[0].accent,
+  sizeStock: { M: 5, L: 5, XL: 5 },
   image: '',
   frontImage: '',
   modelImage: '',
@@ -124,11 +219,14 @@ function slugifyId(name: string): string {
 
 export function AdminPanel({ isOpen, onClose }: AdminPanelProps) {
   const { user } = useAuth();
-  const { products, isUsingFallback, refreshProducts } = useProducts();
+  const { products, loading, refreshProducts } = useProducts();
 
   const [form, setForm] = useState<FormState>(INITIAL_FORM);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
+
+  const [searchQuery, setSearchQuery] = useState('');
+  const [filterCat, setFilterCat] = useState<'All' | ProductCategory>('All');
 
   const [backFile, setBackFile] = useState<File | null>(null);
   const [frontFile, setFrontFile] = useState<File | null>(null);
@@ -140,7 +238,7 @@ export function AdminPanel({ isOpen, onClose }: AdminPanelProps) {
   const [modelPreview, setModelPreview] = useState<string>('');
 
   const [saving, setSaving] = useState(false);
-  const [migrating, setMigrating] = useState(false);
+  const [uploadStatus, setUploadStatus] = useState<string>('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -150,6 +248,19 @@ export function AdminPanel({ isOpen, onClose }: AdminPanelProps) {
     const t = window.setTimeout(() => setToast(null), 3200);
     return () => window.clearTimeout(t);
   }, [toast]);
+
+  const filteredProducts = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return products.filter((p) => {
+      const catMatch = filterCat === 'All' || p.category === filterCat;
+      const textMatch =
+        !q ||
+        p.name.toLowerCase().includes(q) ||
+        p.colorway.toLowerCase().includes(q) ||
+        p.category.toLowerCase().includes(q);
+      return catMatch && textMatch;
+    });
+  }, [products, searchQuery, filterCat]);
 
   if (!isOpen || user?.email !== ADMIN_EMAIL) return null;
 
@@ -163,6 +274,7 @@ export function AdminPanel({ isOpen, onClose }: AdminPanelProps) {
     setBackPreview('');
     setFrontPreview('');
     setModelPreview('');
+    setUploadStatus('');
     setErrorMsg(null);
   };
 
@@ -174,6 +286,18 @@ export function AdminPanel({ isOpen, onClose }: AdminPanelProps) {
   const openEditForm = (product: Product) => {
     resetForm();
     setEditingId(product.id);
+    const derivedSizeStock: Record<TeeSize, number> = product.sizeStock
+      ? {
+          M: Number(product.sizeStock.M ?? 0),
+          L: Number(product.sizeStock.L ?? 0),
+          XL: Number(product.sizeStock.XL ?? 0),
+        }
+      : {
+          M: product.sizes.includes('M') ? 5 : 0,
+          L: product.sizes.includes('L') ? 5 : 0,
+          XL: product.sizes.includes('XL') ? 5 : 0,
+        };
+
     setForm({
       id: product.id,
       name: product.name,
@@ -187,6 +311,7 @@ export function AdminPanel({ isOpen, onClose }: AdminPanelProps) {
       isTrending: Boolean(product.isTrending),
       heroBg: product.heroBg || product.heroGradient || HERO_PRESETS[0].gradient,
       accentColor: product.accentColor || HERO_PRESETS[0].accent,
+      sizeStock: derivedSizeStock,
       image: product.image,
       frontImage: product.frontImage || product.image,
       modelImage: product.modelImage || '',
@@ -217,57 +342,6 @@ export function AdminPanel({ isOpen, onClose }: AdminPanelProps) {
       .getPublicUrl(filePath);
 
     return data.publicUrl;
-  };
-
-  const handleImportDefaults = async () => {
-    setMigrating(true);
-    setErrorMsg(null);
-    try {
-      const rows = PRODUCTS.map((p) => ({
-        id: p.id,
-        slide_number: p.slideNumber,
-        badge: p.badge,
-        rating: p.rating,
-        name: p.name,
-        headline: p.headline,
-        subtitle: p.subtitle,
-        short_spec: p.shortSpec,
-        price: p.price,
-        original_price: p.originalPrice ?? null,
-        colorway: p.colorway,
-        hero_gradient: p.heroGradient,
-        hero_bg: p.heroBg ?? p.heroGradient,
-        accent_color: p.accentColor,
-        fabric: p.fabric,
-        print_tech: p.printTech,
-        fit: p.fit,
-        description: p.description,
-        image: p.image,
-        front_image: p.frontImage,
-        model_image: p.modelImage ?? null,
-        gallery: p.gallery,
-        is_trending: Boolean(p.isTrending),
-        in_stock: p.inStock !== false,
-        sizes: p.sizes,
-        specs: p.specs,
-        stock_note: p.stockNote,
-        category: p.category,
-      }));
-
-      const { error } = await supabase
-        .from('store_products')
-        .upsert(rows, { onConflict: 'id' });
-
-      if (error) throw error;
-      await refreshProducts();
-      setToast('Imported all 8 tees into store_products!');
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Failed to import default products.'
-      );
-    } finally {
-      setMigrating(false);
-    }
   };
 
   const handleToggleStock = async (product: Product) => {
@@ -343,10 +417,22 @@ export function AdminPanel({ isOpen, onClose }: AdminPanelProps) {
     }
   };
 
+  const updateSizeQty = (size: TeeSize, nextQty: number) => {
+    const clamped = Math.max(0, Math.min(999, nextQty));
+    setForm((prev) => ({
+      ...prev,
+      sizeStock: {
+        ...prev.sizeStock,
+        [size]: clamped,
+      },
+    }));
+  };
+
   const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
     setErrorMsg(null);
+    setUploadStatus('Preparing...');
 
     try {
       const productId = editingId || slugifyId(form.name);
@@ -355,27 +441,38 @@ export function AdminPanel({ isOpen, onClose }: AdminPanelProps) {
       let modelUrl = form.modelImage;
 
       if (backFile) {
+        setUploadStatus('Uploading back image...');
         imageUrl = await uploadToStorage(backFile, `${productId}/back`);
       }
       if (frontFile) {
+        setUploadStatus('Uploading front image...');
         frontUrl = await uploadToStorage(frontFile, `${productId}/front`);
       }
       if (modelFile) {
+        setUploadStatus('Uploading model photo...');
         modelUrl = await uploadToStorage(modelFile, `${productId}/model`);
       }
 
       if (!imageUrl) {
-        throw new Error('Please upload or provide a Back Image (Main Tee).');
+        throw new Error('Please upload a Back Image (Main Tee).');
       }
       if (!frontUrl) {
         frontUrl = imageUrl;
       }
 
       const uploadedExtras: string[] = [];
-      for (const file of extraGalleryFiles) {
-        const url = await uploadToStorage(file, `${productId}/gallery`);
+      for (let i = 0; i < extraGalleryFiles.length; i++) {
+        setUploadStatus(
+          `Uploading gallery ${i + 1}/${extraGalleryFiles.length}...`
+        );
+        const url = await uploadToStorage(
+          extraGalleryFiles[i],
+          `${productId}/gallery`
+        );
         uploadedExtras.push(url);
       }
+
+      setUploadStatus('Saving to Supabase...');
 
       const baseGallery = [imageUrl, frontUrl, modelUrl].filter(Boolean);
       const existingExtras = form.gallery.filter(
@@ -387,6 +484,11 @@ export function AdminPanel({ isOpen, onClose }: AdminPanelProps) {
       const mergedGallery = Array.from(
         new Set([...baseGallery, ...existingExtras, ...uploadedExtras])
       );
+
+      const availableSizes = ALL_SIZES.filter(
+        (s) => Number(form.sizeStock[s] ?? 0) > 0
+      );
+      const hasAnyStock = availableSizes.length > 0;
 
       const priceNum = Number(form.price);
       const mrpNum = form.originalPrice ? Number(form.originalPrice) : null;
@@ -406,8 +508,10 @@ export function AdminPanel({ isOpen, onClose }: AdminPanelProps) {
         subtitle:
           form.description.trim().slice(0, 110) ||
           'Structured 220 GSM combed cotton with crisp HD DTF artwork.',
-        in_stock: form.inStock,
+        in_stock: form.inStock && hasAnyStock,
         is_trending: form.isTrending,
+        size_stock: form.sizeStock,
+        sizes: availableSizes.length > 0 ? availableSizes : ['M', 'L', 'XL'],
         hero_bg: form.heroBg,
         hero_gradient: form.heroBg,
         accent_color: form.accentColor,
@@ -435,6 +539,7 @@ export function AdminPanel({ isOpen, onClose }: AdminPanelProps) {
       );
     } finally {
       setSaving(false);
+      setUploadStatus('');
     }
   };
 
@@ -444,462 +549,146 @@ export function AdminPanel({ isOpen, onClose }: AdminPanelProps) {
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        className="fixed inset-0 z-50 overflow-y-auto bg-[#F5F3F4] text-[#0B090A]"
+        className="fixed inset-0 z-50 overflow-y-auto overflow-x-hidden bg-[#F5F3F4] text-[#0B090A]"
       >
-        {/* Top Bar */}
-        <header className="sticky top-0 z-30 border-b border-[#D3D3D3] bg-white/90 backdrop-blur-md">
-          <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-8">
-            <div className="flex items-center gap-3">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#0B090A] text-white">
-                <ShieldCheck className="h-4 w-4 text-[#BA181B]" />
+        {/* Sticky Glass Header */}
+        <header className="sticky top-0 z-30 border-b border-[#D3D3D3]/80 bg-white/85 backdrop-blur-md">
+          <div className="mx-auto max-w-7xl px-4 py-3 sm:px-8">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0B090A] text-white">
+                  <ShieldCheck className="h-5 w-5 text-[#BA181B]" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h1 className="font-display truncate text-sm font-bold tracking-tight sm:text-base">
+                      Prime Admin
+                    </h1>
+                    <span className="rounded-full bg-[#0B090A] px-2 py-0.5 text-[10px] font-bold text-white">
+                      {products.length}
+                    </span>
+                  </div>
+                  <p className="truncate text-[11px] text-[#6B6B6B]">
+                    {user.email}
+                  </p>
+                </div>
               </div>
-              <div>
-                <h1 className="font-display text-sm font-bold tracking-tight sm:text-base">
-                  Prime Store Admin
-                </h1>
-                <p className="text-[11px] text-[#6B6B6B]">{user.email}</p>
+
+              <div className="flex items-center gap-2">
+                <motion.button
+                  type="button"
+                  whileHover={{ scale: 1.02 }}
+                  whileTap={{ scale: 0.95 }}
+                  transition={{ type: 'spring', stiffness: 450, damping: 25 }}
+                  onClick={openNewForm}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-[#0B090A] px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#BA181B]"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>Add Tee</span>
+                </motion.button>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="Close Admin Panel"
+                  className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-[#D3D3D3] bg-white text-[#0B090A] transition hover:border-[#BA181B] hover:text-[#BA181B]"
+                >
+                  <X className="h-5 w-5" />
+                </button>
               </div>
             </div>
 
-            <div className="flex items-center gap-2.5">
-              <button
-                type="button"
-                onClick={openNewForm}
-                className="inline-flex items-center gap-1.5 rounded-full bg-[#0B090A] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#BA181B]"
-              >
-                <Plus className="h-3.5 w-3.5" /> Add New Tee
-              </button>
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="Close Admin Panel"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-[#D3D3D3] bg-white text-[#0B090A] transition hover:border-[#BA181B] hover:text-[#BA181B]"
-              >
-                <X className="h-4 w-4" />
-              </button>
+            {/* Search & Category Filter Bar */}
+            <div className="mt-3 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+              <div className="relative flex-1 sm:max-w-xs">
+                <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B6B6B]" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search tees, colorway..."
+                  className="min-h-[44px] w-full rounded-xl border border-[#D3D3D3] bg-[#F5F3F4]/70 pl-10 pr-3.5 text-sm outline-none focus:border-[#0B090A]"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(['All', ...CATEGORY_OPTIONS] as const).map((cat) => {
+                  const active = filterCat === cat;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setFilterCat(cat)}
+                      className={`min-h-[36px] rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                        active
+                          ? 'border-[#0B090A] bg-[#0B090A] text-white'
+                          : 'border-[#D3D3D3] bg-white text-[#6B6B6B] hover:border-[#0B090A] hover:text-[#0B090A]'
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
         </header>
 
-        <div className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-8">
-          {/* Migration Banner if store_products is empty */}
-          {isUsingFallback && (
-            <div className="flex flex-col items-start justify-between gap-4 rounded-2xl border border-[#BA181B]/30 bg-white p-5 shadow-sm sm:flex-row sm:items-center">
-              <div className="flex items-start gap-3">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#BA181B]/10 text-[#BA181B]">
-                  <Database className="h-5 w-5" />
-                </div>
-                <div>
-                  <h2 className="text-sm font-bold text-[#0B090A]">
-                    Supabase `store_products` table is empty
-                  </h2>
-                  <p className="mt-0.5 text-xs text-[#6B6B6B]">
-                    Currently showing local fallback tees. Import the 8 default
-                    tees into Supabase to enable live toggles and edits.
-                  </p>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                disabled={migrating}
-                onClick={handleImportDefaults}
-                className="inline-flex shrink-0 items-center gap-2 rounded-full bg-[#BA181B] px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-[#A4161A] disabled:opacity-50"
-              >
-                {migrating ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Upload className="h-3.5 w-3.5" />
-                )}
-                {migrating ? 'Importing...' : 'Import Current 8 Tees to Database'}
-              </button>
-            </div>
-          )}
-
+        {/* Main Content */}
+        <div className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-8 sm:py-8">
           {errorMsg && (
-            <div className="rounded-xl border border-[#BA181B]/30 bg-[#BA181B]/10 px-4 py-3 text-xs font-medium text-[#BA181B]">
+            <div className="rounded-2xl border border-[#BA181B]/30 bg-[#BA181B]/10 px-4 py-3 text-xs font-medium text-[#BA181B]">
               {errorMsg}
             </div>
           )}
 
-          {/* Add / Edit Product Form */}
-          {showForm && (
-            <form
-              onSubmit={handleSaveProduct}
-              className="rounded-3xl border border-[#D3D3D3] bg-white p-6 shadow-sm sm:p-8"
-            >
-              <div className="mb-6 flex items-center justify-between border-b border-[#F5F3F4] pb-4">
-                <div>
-                  <h2 className="text-lg font-bold text-[#0B090A]">
-                    {editingId ? 'Edit Tee' : 'Add New Tee'}
-                  </h2>
-                  <p className="text-xs text-[#6B6B6B]">
-                    Upload images directly to `product-images` and save to
-                    `store_products`.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowForm(false);
-                    resetForm();
-                  }}
-                  className="rounded-full p-2 text-[#6B6B6B] hover:bg-[#F5F3F4]"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-[#0B090A]">
-                    Tee Name *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={form.name}
-                    onChange={(e) => setForm({ ...form, name: e.target.value })}
-                    placeholder="Prime Drop 09 Oversized Tee"
-                    className="w-full rounded-xl border border-[#D3D3D3] bg-[#F5F3F4]/50 px-3.5 py-2.5 text-sm outline-none focus:border-[#0B090A]"
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-[#0B090A]">
-                      Price (₹) *
-                    </label>
-                    <input
-                      type="number"
-                      required
-                      min={1}
-                      value={form.price}
-                      onChange={(e) =>
-                        setForm({ ...form, price: e.target.value })
-                      }
-                      className="w-full rounded-xl border border-[#D3D3D3] bg-[#F5F3F4]/50 px-3.5 py-2.5 text-sm outline-none focus:border-[#0B090A]"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-[#0B090A]">
-                      Original MRP (₹)
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      value={form.originalPrice}
-                      onChange={(e) =>
-                        setForm({ ...form, originalPrice: e.target.value })
-                      }
-                      className="w-full rounded-xl border border-[#D3D3D3] bg-[#F5F3F4]/50 px-3.5 py-2.5 text-sm outline-none focus:border-[#0B090A]"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-[#0B090A]">
-                      Category
-                    </label>
-                    <select
-                      value={form.category}
-                      onChange={(e) =>
-                        setForm({
-                          ...form,
-                          category: e.target.value as ProductCategory,
-                        })
-                      }
-                      className="w-full rounded-xl border border-[#D3D3D3] bg-[#F5F3F4]/50 px-3.5 py-2.5 text-sm outline-none focus:border-[#0B090A]"
-                    >
-                      {CATEGORY_OPTIONS.map((cat) => (
-                        <option key={cat} value={cat}>
-                          {cat}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-[#0B090A]">
-                      Badge
-                    </label>
-                    <select
-                      value={form.badge}
-                      onChange={(e) =>
-                        setForm({ ...form, badge: e.target.value })
-                      }
-                      className="w-full rounded-xl border border-[#D3D3D3] bg-[#F5F3F4]/50 px-3.5 py-2.5 text-sm outline-none focus:border-[#0B090A]"
-                    >
-                      {BADGE_OPTIONS.map((b) => (
-                        <option key={b} value={b}>
-                          {b}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-[#0B090A]">
-                    Colorway
-                  </label>
-                  <input
-                    type="text"
-                    value={form.colorway}
-                    onChange={(e) =>
-                      setForm({ ...form, colorway: e.target.value })
-                    }
-                    placeholder="Jet Black / Crimson"
-                    className="w-full rounded-xl border border-[#D3D3D3] bg-[#F5F3F4]/50 px-3.5 py-2.5 text-sm outline-none focus:border-[#0B090A]"
-                  />
-                </div>
-
-                <div className="md:col-span-2">
-                  <label className="mb-1 block text-xs font-semibold text-[#0B090A]">
-                    Description
-                  </label>
-                  <textarea
-                    rows={3}
-                    value={form.description}
-                    onChange={(e) =>
-                      setForm({ ...form, description: e.target.value })
-                    }
-                    placeholder="Heavyweight 220 GSM combed cotton oversized silhouette..."
-                    className="w-full rounded-xl border border-[#D3D3D3] bg-[#F5F3F4]/50 px-3.5 py-2.5 text-sm outline-none focus:border-[#0B090A]"
-                  />
-                </div>
-
-                {/* Checkboxes */}
-                <div className="flex flex-wrap items-center gap-6 md:col-span-2">
-                  <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-[#0B090A]">
-                    <input
-                      type="checkbox"
-                      checked={form.inStock}
-                      onChange={(e) =>
-                        setForm({ ...form, inStock: e.target.checked })
-                      }
-                      className="h-4 w-4 accent-[#BA181B]"
-                    />
-                    In Stock
-                  </label>
-
-                  <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-[#0B090A]">
-                    <input
-                      type="checkbox"
-                      checked={form.isTrending}
-                      onChange={(e) =>
-                        setForm({ ...form, isTrending: e.target.checked })
-                      }
-                      className="h-4 w-4 accent-[#BA181B]"
-                    />
-                    Trending in Hero
-                  </label>
-                </div>
-
-                {/* Hero Background Preset Picker */}
-                <div className="md:col-span-2">
-                  <label className="mb-2 block text-xs font-semibold text-[#0B090A]">
-                    Hero Background Preset
-                  </label>
-                  <div className="flex flex-wrap items-center gap-3">
-                    {HERO_PRESETS.map((preset) => {
-                      const active = form.heroBg === preset.gradient;
-                      return (
-                        <button
-                          key={preset.name}
-                          type="button"
-                          onClick={() =>
-                            setForm({
-                              ...form,
-                              heroBg: preset.gradient,
-                              accentColor: preset.accent,
-                            })
-                          }
-                          className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium transition ${
-                            active
-                              ? 'border-[#0B090A] bg-[#0B090A] text-white'
-                              : 'border-[#D3D3D3] bg-[#F5F3F4] text-[#0B090A] hover:border-[#0B090A]'
-                          }`}
-                        >
-                          <span
-                            className="h-3.5 w-3.5 rounded-full ring-1 ring-black/15"
-                            style={{ backgroundColor: preset.swatch }}
-                          />
-                          {preset.name}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Image Uploads */}
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 md:col-span-2">
-                  {/* Back Image */}
-                  <div className="rounded-2xl border border-[#D3D3D3] bg-[#F5F3F4]/60 p-3.5">
-                    <p className="text-xs font-semibold text-[#0B090A]">
-                      Back Image (Main) *
-                    </p>
-                    {backPreview && (
-                      <img
-                        src={backPreview}
-                        alt="Back preview"
-                        className="my-2 h-24 w-full rounded-lg bg-white object-contain p-1"
-                      />
-                    )}
-                    <label className="mt-2 inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-dashed border-[#B1A7A6] bg-white px-3 py-2 text-[11px] font-semibold text-[#0B090A] hover:border-[#BA181B]">
-                      <ImagePlus className="h-3.5 w-3.5 text-[#BA181B]" />
-                      {backFile ? backFile.name : 'Choose PNG'}
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={(e) => {
-                          const f = e.target.files?.[0] || null;
-                          setBackFile(f);
-                          if (f) setBackPreview(URL.createObjectURL(f));
-                        }}
-                      />
-                    </label>
-                  </div>
-
-                  {/* Front Image */}
-                  <div className="rounded-2xl border border-[#D3D3D3] bg-[#F5F3F4]/60 p-3.5">
-                    <p className="text-xs font-semibold text-[#0B090A]">
-                      Front Image (Hover)
-                    </p>
-                    {frontPreview && (
-                      <img
-                        src={frontPreview}
-                        alt="Front preview"
-                        className="my-2 h-24 w-full rounded-lg bg-white object-contain p-1"
-                      />
-                    )}
-                    <label className="mt-2 inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-dashed border-[#B1A7A6] bg-white px-3 py-2 text-[11px] font-semibold text-[#0B090A] hover:border-[#BA181B]">
-                      <ImagePlus className="h-3.5 w-3.5 text-[#BA181B]" />
-                      {frontFile ? frontFile.name : 'Choose PNG'}
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={(e) => {
-                          const f = e.target.files?.[0] || null;
-                          setFrontFile(f);
-                          if (f) setFrontPreview(URL.createObjectURL(f));
-                        }}
-                      />
-                    </label>
-                  </div>
-
-                  {/* Model Photo */}
-                  <div className="rounded-2xl border border-[#D3D3D3] bg-[#F5F3F4]/60 p-3.5">
-                    <p className="text-xs font-semibold text-[#0B090A]">
-                      Model Photo (Lookbook)
-                    </p>
-                    {modelPreview && (
-                      <img
-                        src={modelPreview}
-                        alt="Model preview"
-                        className="my-2 h-24 w-full rounded-lg bg-white object-contain p-1"
-                      />
-                    )}
-                    <label className="mt-2 inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-dashed border-[#B1A7A6] bg-white px-3 py-2 text-[11px] font-semibold text-[#0B090A] hover:border-[#BA181B]">
-                      <ImagePlus className="h-3.5 w-3.5 text-[#BA181B]" />
-                      {modelFile ? modelFile.name : 'Choose PNG'}
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={(e) => {
-                          const f = e.target.files?.[0] || null;
-                          setModelFile(f);
-                          if (f) setModelPreview(URL.createObjectURL(f));
-                        }}
-                      />
-                    </label>
-                  </div>
-
-                  {/* Extra Gallery Images */}
-                  <div className="rounded-2xl border border-[#D3D3D3] bg-[#F5F3F4]/60 p-3.5">
-                    <p className="text-xs font-semibold text-[#0B090A]">
-                      Extra Gallery Images
-                    </p>
-                    <p className="mt-1 text-[11px] text-[#6B6B6B]">
-                      {extraGalleryFiles.length > 0
-                        ? `${extraGalleryFiles.length} file(s) queued`
-                        : `${form.gallery.length} saved in gallery`}
-                    </p>
-                    <label className="mt-3 inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-dashed border-[#B1A7A6] bg-white px-3 py-2 text-[11px] font-semibold text-[#0B090A] hover:border-[#BA181B]">
-                      <Upload className="h-3.5 w-3.5 text-[#BA181B]" />
-                      Multi-file upload
-                      <input
-                        type="file"
-                        multiple
-                        accept="image/*"
-                        className="hidden"
-                        onChange={(e) => {
-                          const files = Array.from(e.target.files || []);
-                          setExtraGalleryFiles(files);
-                        }}
-                      />
-                    </label>
-                  </div>
-                </div>
-              </div>
-
-              <div className="mt-6 flex items-center justify-end gap-3 border-t border-[#F5F3F4] pt-5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowForm(false);
-                    resetForm();
-                  }}
-                  className="rounded-full border border-[#D3D3D3] px-5 py-2.5 text-xs font-semibold text-[#0B090A] hover:bg-[#F5F3F4]"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="inline-flex items-center gap-2 rounded-full bg-[#0B090A] px-6 py-2.5 text-xs font-semibold text-white transition hover:bg-[#BA181B] disabled:opacity-50"
-                >
-                  {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                  {saving ? 'Saving...' : editingId ? 'Update Tee' : 'Save Tee'}
-                </button>
-              </div>
-            </form>
-          )}
-
-          {/* Product Management List */}
-          <div className="rounded-3xl border border-[#D3D3D3] bg-white p-5 shadow-sm sm:p-6">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-base font-bold text-[#0B090A]">
-                All Products ({products.length})
-              </h2>
-              <span className="text-xs text-[#6B6B6B]">
-                {isUsingFallback ? 'Source: Local Fallback' : 'Source: Supabase Live'}
-              </span>
+          {/* Product List */}
+          {loading && products.length === 0 ? (
+            <div className="space-y-3">
+              {[0, 1, 2].map((i) => (
+                <div
+                  key={i}
+                  className="h-24 animate-pulse rounded-2xl border border-[#D3D3D3] bg-white p-4"
+                />
+              ))}
             </div>
-
-            <div className="divide-y divide-[#F5F3F4]">
-              {products.map((product) => {
+          ) : filteredProducts.length === 0 ? (
+            <div className="rounded-3xl border border-[#D3D3D3] bg-white p-10 text-center">
+              <p className="text-sm font-semibold text-[#0B090A]">
+                {products.length === 0
+                  ? 'No tees in store_products yet.'
+                  : 'No tees match your filter.'}
+              </p>
+              <p className="mt-1 text-xs text-[#6B6B6B]">
+                {products.length === 0
+                  ? 'Tap "+ Add Tee" above to publish your first drop directly to Supabase.'
+                  : 'Try clearing your search or selecting "All" categories.'}
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-3.5">
+              {filteredProducts.map((product) => {
                 const isSoldOut = product.inStock === false;
                 const isBusy = busyId === product.id;
+                const stockM = product.sizeStock?.M ?? (product.sizes.includes('M') ? 5 : 0);
+                const stockL = product.sizeStock?.L ?? (product.sizes.includes('L') ? 5 : 0);
+                const stockXL = product.sizeStock?.XL ?? (product.sizes.includes('XL') ? 5 : 0);
+
                 return (
                   <div
                     key={product.id}
-                    className="flex flex-col gap-4 py-4 sm:flex-row sm:items-center sm:justify-between"
+                    className="flex flex-col gap-4 rounded-2xl border border-[#D3D3D3] bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:p-5"
                   >
-                    <div className="flex items-center gap-4">
+                    <div className="flex items-start gap-3.5 sm:items-center">
                       <img
                         src={product.image}
                         alt={product.name}
-                        className={`h-16 w-16 shrink-0 rounded-xl border border-[#D3D3D3] bg-[#F5F3F4] object-contain p-1.5 ${
+                        className={`h-20 w-20 shrink-0 rounded-xl border border-[#D3D3D3] bg-[#F5F3F4] object-contain p-1.5 ${
                           isSoldOut ? 'opacity-55' : ''
                         }`}
                       />
-                      <div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="text-sm font-bold text-[#0B090A]">
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <h3 className="text-sm font-bold text-[#0B090A] sm:text-base">
                             {product.name}
                           </h3>
                           {product.isTrending && (
@@ -913,20 +702,23 @@ export function AdminPanel({ isOpen, onClose }: AdminPanelProps) {
                             </span>
                           )}
                         </div>
-                        <p className="mt-0.5 text-xs text-[#6B6B6B]">
+                        <p className="text-xs text-[#6B6B6B]">
                           ₹{product.price} • {product.category} •{' '}
                           {product.colorway}
                         </p>
+                        <div className="inline-flex items-center rounded-lg border border-[#D3D3D3]/80 bg-[#F5F3F4] px-2.5 py-1 text-[11px] font-semibold text-[#161A1D]">
+                          M: {stockM} • L: {stockL} • XL: {stockXL}
+                        </div>
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      {/* 1-click In Stock / Sold Out toggle */}
+                    {/* Touch-friendly 44px+ action controls */}
+                    <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
                       <button
                         type="button"
-                        disabled={isBusy || isUsingFallback}
+                        disabled={isBusy}
                         onClick={() => void handleToggleStock(product)}
-                        className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold transition disabled:opacity-50 ${
+                        className={`min-h-[44px] rounded-xl border px-3.5 py-2 text-xs font-semibold transition disabled:opacity-50 ${
                           isSoldOut
                             ? 'border-[#0B090A] bg-[#0B090A] text-white'
                             : 'border-emerald-600/30 bg-emerald-600/10 text-emerald-700 hover:bg-emerald-600/20'
@@ -935,12 +727,11 @@ export function AdminPanel({ isOpen, onClose }: AdminPanelProps) {
                         {isSoldOut ? 'Sold Out' : 'In Stock'}
                       </button>
 
-                      {/* 1-click Hero Trending toggle */}
                       <button
                         type="button"
-                        disabled={isBusy || isUsingFallback}
+                        disabled={isBusy}
                         onClick={() => void handleToggleTrending(product)}
-                        className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition disabled:opacity-50 ${
+                        className={`min-h-[44px] rounded-xl border px-3.5 py-2 text-xs font-semibold transition disabled:opacity-50 ${
                           product.isTrending
                             ? 'border-[#BA181B] bg-[#BA181B] text-white'
                             : 'border-[#D3D3D3] bg-[#F5F3F4] text-[#6B6B6B] hover:border-[#0B090A] hover:text-[#0B090A]'
@@ -949,32 +740,495 @@ export function AdminPanel({ isOpen, onClose }: AdminPanelProps) {
                         Hero Trending
                       </button>
 
-                      {/* Edit button */}
                       <button
                         type="button"
                         onClick={() => openEditForm(product)}
-                        className="inline-flex items-center gap-1 rounded-full border border-[#D3D3D3] bg-white px-3 py-1.5 text-xs font-semibold text-[#0B090A] hover:border-[#0B090A]"
+                        className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[#D3D3D3] bg-white px-3.5 py-2 text-xs font-semibold text-[#0B090A] transition hover:border-[#0B090A]"
                       >
                         <Edit3 className="h-3.5 w-3.5" /> Edit
                       </button>
 
-                      {/* Delete button */}
                       <button
                         type="button"
-                        disabled={isBusy || isUsingFallback}
+                        disabled={isBusy}
                         onClick={() => void handleDelete(product)}
                         aria-label={`Delete ${product.name}`}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[#D3D3D3] bg-white text-[#6B6B6B] transition hover:border-[#BA181B] hover:text-[#BA181B] disabled:opacity-40"
+                        className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[#D3D3D3] bg-white px-3.5 py-2 text-xs font-semibold text-[#6B6B6B] transition hover:border-[#BA181B] hover:text-[#BA181B] disabled:opacity-40 sm:w-11 sm:px-0"
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
+                        <Trash2 className="h-4 w-4" />
+                        <span className="sm:hidden">Delete</span>
                       </button>
                     </div>
                   </div>
                 );
               })}
             </div>
-          </div>
+          )}
         </div>
+
+        {/* Slide-Up Sheet / Modal for Add & Edit Form */}
+        <AnimatePresence>
+          {showForm && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 backdrop-blur-sm sm:items-center sm:p-4"
+              onClick={() => {
+                setShowForm(false);
+                resetForm();
+              }}
+            >
+              <motion.form
+                initial={{ y: '100%', opacity: 0.8 }}
+                animate={{ y: 0, opacity: 1 }}
+                exit={{ y: '100%', opacity: 0.8 }}
+                transition={{ type: 'spring', stiffness: 300, damping: 30 }}
+                onClick={(e) => e.stopPropagation()}
+                onSubmit={handleSaveProduct}
+                className="flex max-h-[94vh] w-full max-w-3xl flex-col overflow-hidden rounded-t-3xl border border-[#D3D3D3] bg-[#F5F3F4] shadow-2xl sm:rounded-3xl"
+              >
+                {/* Sheet Header */}
+                <div className="flex shrink-0 items-center justify-between border-b border-[#D3D3D3] bg-white px-5 py-4 sm:px-6">
+                  <div>
+                    <h2 className="text-base font-bold text-[#0B090A] sm:text-lg">
+                      {editingId ? 'Edit Tee' : 'Add New Tee'}
+                    </h2>
+                    <p className="text-[11px] text-[#6B6B6B]">
+                      Saved directly to Supabase `store_products`
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowForm(false);
+                      resetForm();
+                    }}
+                    className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#D3D3D3] bg-[#F5F3F4] text-[#0B090A] hover:border-[#BA181B] hover:text-[#BA181B]"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+
+                {/* Scrollable Form Body */}
+                <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-6">
+                  {/* 1. Basic Info */}
+                  <div className="space-y-4 rounded-2xl border border-[#D3D3D3] bg-white p-4 sm:p-5">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#A4161A]">
+                      1. Basic Info
+                    </h3>
+
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <div>
+                        <label className="mb-1.5 block text-xs font-semibold text-[#0B090A]">
+                          Tee Name *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={form.name}
+                          onChange={(e) =>
+                            setForm({ ...form, name: e.target.value })
+                          }
+                          placeholder="Prime Drop 09 Oversized Tee"
+                          className="min-h-[44px] w-full rounded-xl border border-[#D3D3D3] bg-[#F5F3F4]/60 px-3.5 py-2.5 text-sm outline-none focus:border-[#0B090A]"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="mb-1.5 block text-xs font-semibold text-[#0B090A]">
+                          Colorway
+                        </label>
+                        <input
+                          type="text"
+                          value={form.colorway}
+                          onChange={(e) =>
+                            setForm({ ...form, colorway: e.target.value })
+                          }
+                          placeholder="Jet Black / Crimson"
+                          className="min-h-[44px] w-full rounded-xl border border-[#D3D3D3] bg-[#F5F3F4]/60 px-3.5 py-2.5 text-sm outline-none focus:border-[#0B090A]"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="mb-1.5 block text-xs font-semibold text-[#0B090A]">
+                        Description
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={form.description}
+                        onChange={(e) =>
+                          setForm({ ...form, description: e.target.value })
+                        }
+                        placeholder="Heavyweight 220 GSM combed cotton oversized silhouette..."
+                        className="w-full rounded-xl border border-[#D3D3D3] bg-[#F5F3F4]/60 px-3.5 py-2.5 text-sm outline-none focus:border-[#0B090A]"
+                      />
+                    </div>
+                  </div>
+
+                  {/* 2. Pricing & Category */}
+                  <div className="space-y-4 rounded-2xl border border-[#D3D3D3] bg-white p-4 sm:p-5">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#A4161A]">
+                      2. Pricing & Category
+                    </h3>
+
+                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                      <div>
+                        <label className="mb-1.5 block text-xs font-semibold text-[#0B090A]">
+                          Price (₹) *
+                        </label>
+                        <input
+                          type="number"
+                          required
+                          min={1}
+                          value={form.price}
+                          onChange={(e) =>
+                            setForm({ ...form, price: e.target.value })
+                          }
+                          className="min-h-[44px] w-full rounded-xl border border-[#D3D3D3] bg-[#F5F3F4]/60 px-3.5 py-2.5 text-sm outline-none focus:border-[#0B090A]"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="mb-1.5 block text-xs font-semibold text-[#0B090A]">
+                          MRP (₹)
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          value={form.originalPrice}
+                          onChange={(e) =>
+                            setForm({ ...form, originalPrice: e.target.value })
+                          }
+                          className="min-h-[44px] w-full rounded-xl border border-[#D3D3D3] bg-[#F5F3F4]/60 px-3.5 py-2.5 text-sm outline-none focus:border-[#0B090A]"
+                        />
+                      </div>
+
+                      <CustomDropdown
+                        label="Category"
+                        value={form.category}
+                        options={CATEGORY_OPTIONS}
+                        onChange={(val) =>
+                          setForm({ ...form, category: val })
+                        }
+                      />
+
+                      <CustomDropdown
+                        label="Badge"
+                        value={form.badge as (typeof BADGE_OPTIONS)[number]}
+                        options={BADGE_OPTIONS}
+                        onChange={(val) => setForm({ ...form, badge: val })}
+                      />
+                    </div>
+                  </div>
+
+                  {/* 3. Sizes & Piece Count */}
+                  <div className="space-y-4 rounded-2xl border border-[#D3D3D3] bg-white p-4 sm:p-5">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-[#A4161A]">
+                        3. Sizes & Stock Inventory
+                      </h3>
+                      <span className="text-[11px] text-[#6B6B6B]">
+                        0 = Unavailable
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                      {ALL_SIZES.map((size) => {
+                        const qty = form.sizeStock[size] ?? 0;
+                        const enabled = qty > 0;
+                        return (
+                          <div
+                            key={size}
+                            className={`flex flex-col justify-between gap-3 rounded-xl border p-3.5 transition ${
+                              enabled
+                                ? 'border-[#0B090A] bg-[#F5F3F4]/70'
+                                : 'border-[#D3D3D3] bg-[#F5F3F4]/30 opacity-75'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between">
+                              <span className="font-display text-sm font-bold text-[#0B090A]">
+                                Size {size}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateSizeQty(size, enabled ? 0 : 5)
+                                }
+                                className={`rounded-full px-2.5 py-1 text-[10px] font-bold transition ${
+                                  enabled
+                                    ? 'bg-emerald-600/15 text-emerald-700'
+                                    : 'bg-black/10 text-black/60'
+                                }`}
+                              >
+                                {enabled ? 'Enabled' : 'Disabled'}
+                              </button>
+                            </div>
+
+                            <div className="flex items-center justify-between rounded-xl border border-[#D3D3D3] bg-white p-1">
+                              <button
+                                type="button"
+                                aria-label={`Decrease ${size} stock`}
+                                onClick={() => updateSizeQty(size, qty - 1)}
+                                className="flex h-10 w-10 items-center justify-center rounded-lg text-[#0B090A] hover:bg-[#F5F3F4]"
+                              >
+                                <Minus className="h-4 w-4" />
+                              </button>
+                              <input
+                                type="number"
+                                min={0}
+                                max={999}
+                                value={qty}
+                                onChange={(e) =>
+                                  updateSizeQty(size, Number(e.target.value))
+                                }
+                                className="w-12 bg-transparent text-center text-sm font-bold text-[#0B090A] outline-none"
+                              />
+                              <button
+                                type="button"
+                                aria-label={`Increase ${size} stock`}
+                                onClick={() => updateSizeQty(size, qty + 1)}
+                                className="flex h-10 w-10 items-center justify-center rounded-lg text-[#0B090A] hover:bg-[#F5F3F4]"
+                              >
+                                <Plus className="h-4 w-4" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* 4. Hero & Visibility */}
+                  <div className="space-y-4 rounded-2xl border border-[#D3D3D3] bg-white p-4 sm:p-5">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#A4161A]">
+                      4. Hero & Visibility
+                    </h3>
+
+                    <div className="flex flex-wrap items-center gap-4">
+                      <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-xl border border-[#D3D3D3] bg-[#F5F3F4]/60 px-4 py-2 text-xs font-semibold text-[#0B090A]">
+                        <input
+                          type="checkbox"
+                          checked={form.inStock}
+                          onChange={(e) =>
+                            setForm({ ...form, inStock: e.target.checked })
+                          }
+                          className="h-4 w-4 accent-[#BA181B]"
+                        />
+                        In Stock
+                      </label>
+
+                      <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-xl border border-[#D3D3D3] bg-[#F5F3F4]/60 px-4 py-2 text-xs font-semibold text-[#0B090A]">
+                        <input
+                          type="checkbox"
+                          checked={form.isTrending}
+                          onChange={(e) =>
+                            setForm({ ...form, isTrending: e.target.checked })
+                          }
+                          className="h-4 w-4 accent-[#BA181B]"
+                        />
+                        Trending in Hero
+                      </label>
+                    </div>
+
+                    <div>
+                      <p className="mb-2 text-xs font-semibold text-[#0B090A]">
+                        Hero Background Preset
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {HERO_PRESETS.map((preset) => {
+                          const active = form.heroBg === preset.gradient;
+                          return (
+                            <button
+                              key={preset.name}
+                              type="button"
+                              onClick={() =>
+                                setForm({
+                                  ...form,
+                                  heroBg: preset.gradient,
+                                  accentColor: preset.accent,
+                                })
+                              }
+                              className={`inline-flex min-h-[40px] items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium transition ${
+                                active
+                                  ? 'border-[#0B090A] bg-[#0B090A] text-white'
+                                  : 'border-[#D3D3D3] bg-[#F5F3F4] text-[#0B090A] hover:border-[#0B090A]'
+                              }`}
+                            >
+                              <span
+                                className="h-3.5 w-3.5 rounded-full ring-1 ring-black/15"
+                                style={{ backgroundColor: preset.swatch }}
+                              />
+                              {preset.name}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 5. Media Uploads */}
+                  <div className="space-y-4 rounded-2xl border border-[#D3D3D3] bg-white p-4 sm:p-5">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#A4161A]">
+                      5. Media Uploads
+                    </h3>
+
+                    <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                      {/* Back Image */}
+                      <div className="rounded-xl border border-[#D3D3D3] bg-[#F5F3F4]/60 p-3.5">
+                        <p className="text-xs font-semibold text-[#0B090A]">
+                          Back Image (Main Tee) *
+                        </p>
+                        {backPreview && (
+                          <img
+                            src={backPreview}
+                            alt="Back preview"
+                            className="my-2.5 h-28 w-full rounded-lg bg-white object-contain p-1.5"
+                          />
+                        )}
+                        <label className="mt-2 inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#B1A7A6] bg-white px-3 py-2 text-xs font-semibold text-[#0B090A] hover:border-[#BA181B]">
+                          <ImagePlus className="h-4 w-4 text-[#BA181B]" />
+                          <span className="truncate">
+                            {backFile ? backFile.name : 'Choose Back PNG'}
+                          </span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0] || null;
+                              setBackFile(f);
+                              if (f) setBackPreview(URL.createObjectURL(f));
+                            }}
+                          />
+                        </label>
+                      </div>
+
+                      {/* Front Image */}
+                      <div className="rounded-xl border border-[#D3D3D3] bg-[#F5F3F4]/60 p-3.5">
+                        <p className="text-xs font-semibold text-[#0B090A]">
+                          Front Image (Hover View)
+                        </p>
+                        {frontPreview && (
+                          <img
+                            src={frontPreview}
+                            alt="Front preview"
+                            className="my-2.5 h-28 w-full rounded-lg bg-white object-contain p-1.5"
+                          />
+                        )}
+                        <label className="mt-2 inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#B1A7A6] bg-white px-3 py-2 text-xs font-semibold text-[#0B090A] hover:border-[#BA181B]">
+                          <ImagePlus className="h-4 w-4 text-[#BA181B]" />
+                          <span className="truncate">
+                            {frontFile ? frontFile.name : 'Choose Front PNG'}
+                          </span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0] || null;
+                              setFrontFile(f);
+                              if (f) setFrontPreview(URL.createObjectURL(f));
+                            }}
+                          />
+                        </label>
+                      </div>
+
+                      {/* Model Photo */}
+                      <div className="rounded-xl border border-[#D3D3D3] bg-[#F5F3F4]/60 p-3.5">
+                        <p className="text-xs font-semibold text-[#0B090A]">
+                          Model Photo (Shop the Look)
+                        </p>
+                        {modelPreview && (
+                          <img
+                            src={modelPreview}
+                            alt="Model preview"
+                            className="my-2.5 h-28 w-full rounded-lg bg-white object-contain p-1.5"
+                          />
+                        )}
+                        <label className="mt-2 inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#B1A7A6] bg-white px-3 py-2 text-xs font-semibold text-[#0B090A] hover:border-[#BA181B]">
+                          <ImagePlus className="h-4 w-4 text-[#BA181B]" />
+                          <span className="truncate">
+                            {modelFile ? modelFile.name : 'Choose Model PNG'}
+                          </span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0] || null;
+                              setModelFile(f);
+                              if (f) setModelPreview(URL.createObjectURL(f));
+                            }}
+                          />
+                        </label>
+                      </div>
+
+                      {/* Extra Gallery */}
+                      <div className="flex flex-col justify-between rounded-xl border border-[#D3D3D3] bg-[#F5F3F4]/60 p-3.5">
+                        <div>
+                          <p className="text-xs font-semibold text-[#0B090A]">
+                            Extra Gallery Images
+                          </p>
+                          <p className="mt-1 text-[11px] text-[#6B6B6B]">
+                            {extraGalleryFiles.length > 0
+                              ? `${extraGalleryFiles.length} new file(s) queued`
+                              : `${form.gallery.length} saved in gallery`}
+                          </p>
+                        </div>
+                        <label className="mt-3 inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#B1A7A6] bg-white px-3 py-2 text-xs font-semibold text-[#0B090A] hover:border-[#BA181B]">
+                          <Upload className="h-4 w-4 text-[#BA181B]" />
+                          <span>Multi-file upload</span>
+                          <input
+                            type="file"
+                            multiple
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(e) => {
+                              const files = Array.from(e.target.files || []);
+                              setExtraGalleryFiles(files);
+                            }}
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Sticky Bottom Save Bar */}
+                <div className="flex shrink-0 items-center justify-between gap-3 border-t border-[#D3D3D3] bg-white px-5 py-3.5 sm:px-6">
+                  <span className="truncate text-xs font-medium text-[#6B6B6B]">
+                    {saving ? uploadStatus : 'Ready to publish'}
+                  </span>
+                  <div className="flex items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowForm(false);
+                        resetForm();
+                      }}
+                      className="min-h-[44px] rounded-full border border-[#D3D3D3] px-4 py-2 text-xs font-semibold text-[#0B090A] hover:bg-[#F5F3F4]"
+                    >
+                      Cancel
+                    </button>
+                    <motion.button
+                      type="submit"
+                      disabled={saving}
+                      whileHover={saving ? undefined : { scale: 1.02 }}
+                      whileTap={saving ? undefined : { scale: 0.95 }}
+                      transition={{ type: 'spring', stiffness: 450, damping: 25 }}
+                      className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#0B090A] px-6 py-2 text-xs font-semibold text-white transition hover:bg-[#BA181B] disabled:opacity-50"
+                    >
+                      {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+                      {saving ? 'Saving...' : 'Save Product'}
+                    </motion.button>
+                  </div>
+                </div>
+              </motion.form>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Success Toast */}
         <AnimatePresence>

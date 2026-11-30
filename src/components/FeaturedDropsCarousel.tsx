@@ -11,14 +11,14 @@ interface FeaturedDropsCarouselProps {
 }
 
 type FilterOption = 'All' | ProductCategory;
-const FILTER_OPTIONS: FilterOption[] = ['All', 'Streetwear', 'Anime', 'Minimal'];
+const FILTER_OPTIONS: FilterOption[] = ['All', 'Streetwear', 'Anime', 'Minimal', 'Faith'];
 
 export function FeaturedDropsCarousel({
   onQuickView,
   onQuickAdd,
 }: FeaturedDropsCarouselProps) {
   const { wishlist, toggleWishlist } = useAuth();
-  const { products } = useProducts();
+  const { products, loading } = useProducts();
   const [activeFilter, setActiveFilter] = useState<FilterOption>('All');
 
   const filteredProducts = useMemo(
@@ -83,7 +83,21 @@ export function FeaturedDropsCarousel({
         </motion.div>
 
         {/* Responsive All-Products Grid */}
-        {filteredProducts.length === 0 ? (
+        {loading && products.length === 0 ? (
+          <div className="mt-12 grid grid-cols-1 gap-6 sm:mt-14 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {[0, 1, 2, 3].map((i) => (
+              <div
+                key={i}
+                className="h-[420px] animate-pulse rounded-2xl border border-[#D3D3D3] bg-white p-6"
+              >
+                <div className="h-5 w-20 rounded-full bg-black/10" />
+                <div className="my-6 h-52 rounded-xl bg-black/5" />
+                <div className="h-5 w-3/4 rounded-full bg-black/10" />
+                <div className="mt-3 h-4 w-1/2 rounded-full bg-black/10" />
+              </div>
+            ))}
+          </div>
+        ) : filteredProducts.length === 0 ? (
           <div className="mt-14 flex flex-col items-center justify-center gap-3 py-16 text-center">
             <p className="text-sm font-medium text-[#6B6B6B]">
               No drops in this category yet — check back soon!

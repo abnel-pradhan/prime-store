@@ -9,8 +9,17 @@ interface HeroProps {
   onQuickViewProduct: (product: Product) => void;
 }
 
+const ALL_SIZES: TeeSize[] = ['M', 'L', 'XL'];
+
+function getSizeStockCount(product: Product, size: TeeSize): number {
+  if (product.sizeStock) {
+    return Number(product.sizeStock[size] ?? 0);
+  }
+  return product.sizes.includes(size) ? 10 : 0;
+}
+
 export function Hero({ onAddToCart, onQuickViewProduct }: HeroProps) {
-  const { products } = useProducts();
+  const { products, loading } = useProducts();
   const trendingList = products.filter((p) => p.isTrending).slice(0, 5);
   const trendingDrops = trendingList.length > 0 ? trendingList : products.slice(0, 5);
   const [activeIndex, setActiveIndex] = useState<number>(0);
@@ -18,9 +27,27 @@ export function Hero({ onAddToCart, onQuickViewProduct }: HeroProps) {
   const [addedToCart, setAddedToCart] = useState(false);
 
   const safeIndex = activeIndex >= trendingDrops.length ? 0 : activeIndex;
-  const activeProduct = trendingDrops[safeIndex] ?? trendingDrops[0];
+  const activeProduct = trendingDrops[safeIndex];
   const totalSlides = trendingDrops.length;
-  const isOutOfStock = activeProduct?.inStock === false;
+
+  useEffect(() => {
+    if (!activeProduct) return;
+    if (getSizeStockCount(activeProduct, selectedSize) <= 0) {
+      const firstAvailable = ALL_SIZES.find(
+        (s) => getSizeStockCount(activeProduct, s) > 0
+      );
+      if (firstAvailable) setSelectedSize(firstAvailable);
+    }
+  }, [activeProduct, selectedSize]);
+
+  const selectedSizeStock = activeProduct
+    ? getSizeStockCount(activeProduct, selectedSize)
+    : 0;
+  const anySizeInStock = activeProduct
+    ? ALL_SIZES.some((s) => getSizeStockCount(activeProduct, s) > 0)
+    : false;
+  const isOutOfStock =
+    !activeProduct || activeProduct.inStock === false || !anySizeInStock;
 
   const handleNext = useCallback(() => {
     setActiveIndex((prev) => (prev + 1) % totalSlides);
@@ -47,6 +74,42 @@ export function Hero({ onAddToCart, onQuickViewProduct }: HeroProps) {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [handleNext, handlePrev]);
+
+  if (loading && totalSlides === 0) {
+    return (
+      <section
+        id="top"
+        className="relative flex h-screen min-h-[650px] w-full items-center justify-center overflow-hidden bg-[#0B090A]"
+      >
+        <div className="mx-auto flex w-full max-w-7xl flex-col items-center gap-6 px-5 sm:px-8">
+          <div className="h-10 w-64 animate-pulse rounded-full bg-white/10" />
+          <div className="h-64 w-64 animate-pulse rounded-3xl bg-white/10 sm:h-80 sm:w-80" />
+          <div className="h-10 w-44 animate-pulse rounded-full bg-white/10" />
+        </div>
+      </section>
+    );
+  }
+
+  if (!activeProduct) {
+    return (
+      <section
+        id="top"
+        className="relative flex h-[70vh] min-h-[520px] w-full items-center justify-center overflow-hidden bg-[#0B090A] px-5 text-center text-white"
+      >
+        <div className="max-w-lg space-y-3">
+          <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#BA181B]">
+            PRIME STORE
+          </p>
+          <h1 className="font-display text-3xl font-bold sm:text-5xl">
+            New Drops Coming Soon
+          </h1>
+          <p className="text-sm text-white/65">
+            Our next heavyweight oversized drop is being prepped. Check back shortly.
+          </p>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section
@@ -226,21 +289,28 @@ export function Hero({ onAddToCart, onQuickViewProduct }: HeroProps) {
             aria-label="Select t-shirt size"
             className="absolute right-0 top-1/2 z-20 flex -translate-y-1/2 flex-col gap-3"
           >
-            {activeProduct.sizes.map((size) => {
-              const isSelected = selectedSize === size;
+            {ALL_SIZES.map((size) => {
+              const stock = getSizeStockCount(activeProduct, size);
+              const sizeDisabled = stock <= 0;
+              const isSelected = selectedSize === size && !sizeDisabled;
               return (
                 <motion.button
                   key={size}
                   type="button"
-                  whileHover={{ scale: 1.02 }}
-                  whileTap={{ scale: 0.95 }}
+                  disabled={sizeDisabled}
+                  whileHover={sizeDisabled ? undefined : { scale: 1.02 }}
+                  whileTap={sizeDisabled ? undefined : { scale: 0.95 }}
                   transition={{ type: 'spring', stiffness: 450, damping: 25 }}
-                  onClick={() => setSelectedSize(size)}
+                  onClick={() => {
+                    if (!sizeDisabled) setSelectedSize(size);
+                  }}
                   aria-pressed={isSelected}
                   className={`flex h-10 w-10 items-center justify-center rounded-full text-xs font-semibold backdrop-blur-md transition-all duration-200 sm:h-12 sm:w-12 sm:text-sm ${
-                    isSelected
-                      ? 'bg-white/20 text-white ring-2 ring-white shadow-[0_0_22px_rgba(255,255,255,0.28)]'
-                      : 'bg-white/10 text-white/75 ring-1 ring-white/20 hover:bg-white/15 hover:text-white'
+                    sizeDisabled
+                      ? 'cursor-not-allowed bg-white/5 text-white/30 line-through ring-1 ring-white/10 opacity-40'
+                      : isSelected
+                        ? 'bg-white/20 text-white ring-2 ring-white shadow-[0_0_22px_rgba(255,255,255,0.28)]'
+                        : 'bg-white/10 text-white/75 ring-1 ring-white/20 hover:bg-white/15 hover:text-white'
                   }`}
                 >
                   {size}
@@ -272,6 +342,11 @@ export function Hero({ onAddToCart, onQuickViewProduct }: HeroProps) {
                 <p className="mt-0.5 text-xs text-white/75 sm:text-sm">
                   {activeProduct.shortSpec}
                 </p>
+                {!isOutOfStock && selectedSizeStock > 0 && selectedSizeStock <= 3 && (
+                  <p className="mt-1 text-xs font-semibold text-[#E5383B]">
+                    Only {selectedSizeStock} left in {selectedSize}
+                  </p>
+                )}
               </motion.div>
             </AnimatePresence>
 

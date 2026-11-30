@@ -6,7 +6,6 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { PRODUCTS } from '../data/products';
 import { supabase } from '../lib/supabaseClient';
 import type { Product, ProductCategory, TeeSize } from '../types/store';
 
@@ -35,6 +34,7 @@ export interface DbStoreProductRow {
   gallery?: string[] | null;
   is_trending?: boolean | null;
   in_stock?: boolean | null;
+  size_stock?: Record<TeeSize, number> | null;
   sizes?: TeeSize[] | null;
   specs?: Product['specs'] | null;
   stock_note?: string | null;
@@ -68,6 +68,22 @@ export function mapDbRowToProduct(row: DbStoreProductRow, index: number): Produc
           (v): v is string => Boolean(v)
         );
 
+  const sizeStock: Record<TeeSize, number> | undefined =
+    row.size_stock && typeof row.size_stock === 'object'
+      ? {
+          M: Number(row.size_stock.M ?? 0),
+          L: Number(row.size_stock.L ?? 0),
+          XL: Number(row.size_stock.XL ?? 0),
+        }
+      : undefined;
+
+  const derivedSizes: TeeSize[] =
+    Array.isArray(row.sizes) && row.sizes.length > 0
+      ? row.sizes
+      : sizeStock
+        ? (['M', 'L', 'XL'] as TeeSize[]).filter((s) => sizeStock[s] > 0)
+        : ['M', 'L', 'XL'];
+
   return {
     id: row.id,
     slideNumber: row.slide_number || String(index + 1).padStart(2, '0'),
@@ -99,10 +115,8 @@ export function mapDbRowToProduct(row: DbStoreProductRow, index: number): Produc
     gallery,
     isTrending: Boolean(row.is_trending),
     inStock: row.in_stock !== false,
-    sizes:
-      Array.isArray(row.sizes) && row.sizes.length > 0
-        ? row.sizes
-        : ['M', 'L', 'XL'],
+    sizeStock,
+    sizes: derivedSizes.length > 0 ? derivedSizes : ['M', 'L', 'XL'],
     specs:
       Array.isArray(row.specs) && row.specs.length > 0
         ? row.specs
@@ -115,7 +129,6 @@ export function mapDbRowToProduct(row: DbStoreProductRow, index: number): Produc
 interface ProductsContextType {
   products: Product[];
   loading: boolean;
-  isUsingFallback: boolean;
   refreshProducts: () => Promise<void>;
 }
 
@@ -124,9 +137,8 @@ const ProductsContext = createContext<ProductsContextType | undefined>(
 );
 
 export function ProductsProvider({ children }: { children: ReactNode }) {
-  const [products, setProducts] = useState<Product[]>(PRODUCTS);
+  const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
-  const [isUsingFallback, setIsUsingFallback] = useState<boolean>(true);
 
   const refreshProducts = useCallback(async () => {
     setLoading(true);
@@ -136,19 +148,16 @@ export function ProductsProvider({ children }: { children: ReactNode }) {
         .select('*')
         .order('created_at', { ascending: true });
 
-      if (error || !data || data.length === 0) {
-        setProducts(PRODUCTS);
-        setIsUsingFallback(true);
+      if (error || !data) {
+        setProducts([]);
       } else {
         const mapped = (data as DbStoreProductRow[]).map((row, idx) =>
           mapDbRowToProduct(row, idx)
         );
         setProducts(mapped);
-        setIsUsingFallback(false);
       }
     } catch {
-      setProducts(PRODUCTS);
-      setIsUsingFallback(true);
+      setProducts([]);
     } finally {
       setLoading(false);
     }
@@ -159,9 +168,7 @@ export function ProductsProvider({ children }: { children: ReactNode }) {
   }, [refreshProducts]);
 
   return (
-    <ProductsContext.Provider
-      value={{ products, loading, isUsingFallback, refreshProducts }}
-    >
+    <ProductsContext.Provider value={{ products, loading, refreshProducts }}>
       {children}
     </ProductsContext.Provider>
   );
