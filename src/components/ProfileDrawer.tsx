@@ -8,6 +8,7 @@ import {
   MapPin,
   Package,
   Percent,
+  ShieldCheck,
   ShoppingBag,
   Truck,
   User,
@@ -15,15 +16,17 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { PRODUCTS } from '../data/products';
+import { useProducts } from '../context/ProductsContext';
 import { supabase } from '../lib/supabaseClient';
 import type { Product, TeeSize } from '../types/store';
+import { ADMIN_EMAIL } from './AdminPanel';
 
 interface ProfileDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   onAddToCart: (product: Product, size: TeeSize, quantity?: number) => void;
   onOpenAffiliate: () => void;
+  onOpenAdmin?: () => void;
 }
 
 type Tab = 'profile' | 'wishlist' | 'orders';
@@ -69,9 +72,9 @@ function getStepIndex(status?: string): number {
   return idx === -1 ? 0 : idx;
 }
 
-function getProductImage(item?: OrderItem): string | null {
+function getProductImage(products: Product[], item?: OrderItem): string | null {
   if (!item) return null;
-  const match = PRODUCTS.find(
+  const match = products.find(
     (p) => p.id === item.productId || p.name === item.name
   );
   return match?.image ?? null;
@@ -82,8 +85,10 @@ export function ProfileDrawer({
   onClose,
   onAddToCart,
   onOpenAffiliate,
+  onOpenAdmin,
 }: ProfileDrawerProps) {
   const { user, wishlist, pastOrders, toggleWishlist, signOut } = useAuth();
+  const { products } = useProducts();
   const [activeTab, setActiveTab] = useState<Tab>('profile');
   const [selectedOrder, setSelectedOrder] = useState<DetailedOrder | null>(null);
   const [authMode, setAuthMode] = useState<AuthMode>('signin');
@@ -109,7 +114,7 @@ export function ProfileDrawer({
 
   if (!isOpen) return null;
 
-  const wishlistedProducts = PRODUCTS.filter((p) => wishlist.includes(p.id));
+  const wishlistedProducts = products.filter((p) => wishlist.includes(p.id));
   const orders = (pastOrders || []) as unknown as DetailedOrder[];
 
   const clearAuth = () => {
@@ -482,6 +487,17 @@ export function ProfileDrawer({
                     <ChevronRight className="h-4 w-4 shrink-0 text-[#BA181B]" />
                   </button>
 
+                  {/* Admin Panel Button — strictly for abnelpradhan7@gmail.com */}
+                  {user.email === ADMIN_EMAIL && onOpenAdmin && (
+                    <button
+                      type="button"
+                      onClick={onOpenAdmin}
+                      className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#0B090A] bg-[#0B090A] py-3 text-sm font-semibold text-white transition hover:bg-[#BA181B] hover:border-[#BA181B]"
+                    >
+                      <ShieldCheck className="h-4 w-4" /> Open Admin Panel
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     onClick={signOut}
@@ -621,7 +637,7 @@ export function ProfileDrawer({
                         </p>
                         <div className="mt-3 space-y-3">
                           {(selectedOrder.items || []).map((item, idx) => {
-                            const img = getProductImage(item);
+                            const img = getProductImage(products, item);
                             return (
                               <div
                                 key={`${item.name}-${idx}`}
@@ -730,7 +746,7 @@ export function ProfileDrawer({
                         orders.map((order) => {
                           const firstItem = order.items?.[0];
                           const extraCount = (order.items?.length ?? 1) - 1;
-                          const thumb = getProductImage(firstItem);
+                          const thumb = getProductImage(products, firstItem);
                           const statusLabel =
                             order.order_status || order.status || 'Placed';
 

@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { useState } from 'react';
-import { PRODUCTS } from '../data/products';
+import { useEffect, useRef, useState } from 'react';
+import { useProducts } from '../context/ProductsContext';
 import type { Product } from '../types/store';
 
 interface ShopTheLookProps {
@@ -8,8 +8,19 @@ interface ShopTheLookProps {
 }
 
 export function ShopTheLook({ onQuickView }: ShopTheLookProps) {
-  const lookProducts = PRODUCTS.slice(0, Math.min(5, PRODUCTS.length));
+  const { products } = useProducts();
+  const trending = products.filter((p) => p.isTrending).slice(0, 5);
+  const lookProducts = trending.length > 0 ? trending : products.slice(0, 5);
   const [activeIdx, setActiveIdx] = useState(Math.floor(lookProducts.length / 2));
+  const hoverTimeoutRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (hoverTimeoutRef.current !== null) {
+        window.clearTimeout(hoverTimeoutRef.current);
+      }
+    };
+  }, []);
 
   if (lookProducts.length === 0) return null;
 
@@ -18,6 +29,22 @@ export function ShopTheLook({ onQuickView }: ShopTheLookProps) {
       setActiveIdx((prev) => Math.min(lookProducts.length - 1, prev + 1));
     } else if (info.offset.x > 40) {
       setActiveIdx((prev) => Math.max(0, prev - 1));
+    }
+  };
+
+  const handleMouseEnter = (idx: number) => {
+    if (hoverTimeoutRef.current !== null) {
+      window.clearTimeout(hoverTimeoutRef.current);
+    }
+    hoverTimeoutRef.current = window.setTimeout(() => {
+      setActiveIdx(idx);
+    }, 140);
+  };
+
+  const handleMouseLeave = () => {
+    if (hoverTimeoutRef.current !== null) {
+      window.clearTimeout(hoverTimeoutRef.current);
+      hoverTimeoutRef.current = null;
     }
   };
 
@@ -39,7 +66,7 @@ export function ShopTheLook({ onQuickView }: ShopTheLookProps) {
             Shop The Look
           </h2>
           <p className="mt-3 text-sm text-[#6B6B6B] sm:text-base">
-            Hover, swipe, or tap any drop to explore the full details and add to cart.
+            Hover, swipe, or tap any look to explore the full details and add to cart.
           </p>
         </motion.div>
 
@@ -55,8 +82,8 @@ export function ShopTheLook({ onQuickView }: ShopTheLookProps) {
 
             if (absOff > 2) return null;
 
-            const scale = isActive ? 1.08 : absOff === 1 ? 0.92 : 0.82;
-            const opacity = isActive ? 1 : absOff === 1 ? 0.65 : 0.4;
+            const scale = isActive ? 1.08 : 0.88;
+            const opacity = isActive ? 1 : 0.55;
             const zIndex = isActive ? 20 : absOff === 1 ? 10 : 5;
             const xOffset = diff * 220;
 
@@ -64,24 +91,27 @@ export function ShopTheLook({ onQuickView }: ShopTheLookProps) {
               <motion.div
                 key={product.id}
                 animate={{ scale, opacity, x: xOffset, zIndex }}
-                transition={{ type: 'spring', stiffness: 280, damping: 26 }}
+                transition={{ type: 'spring', stiffness: 150, damping: 24, mass: 1 }}
                 className="absolute flex cursor-pointer flex-col items-center"
                 onClick={() => setActiveIdx(idx)}
-                onMouseEnter={() => setActiveIdx(idx)}
+                onMouseEnter={() => handleMouseEnter(idx)}
+                onMouseLeave={handleMouseLeave}
                 style={{ zIndex }}
               >
-                {/* Lookbook Card */}
-                <div
-                  className={`relative w-[200px] overflow-hidden rounded-2xl border bg-[#0B090A] transition-shadow duration-300 sm:w-[240px] ${
-                    isActive
-                      ? 'border-[#BA181B]/30 shadow-[0_28px_64px_-16px_rgba(11,9,10,0.28)]'
-                      : 'border-[#D3D3D3] shadow-card-side'
-                  }`}
-                >
+                {/* Transparent Lookbook Cutout Container */}
+                <div className="relative w-[200px] bg-transparent sm:w-[240px]">
                   <motion.img
-                    src={product.image}
-                    alt={product.name}
-                    className="h-[280px] w-full object-contain p-4 sm:h-[340px]"
+                    src={product.modelImage || product.image}
+                    alt={`${product.name} lookbook`}
+                    onError={(e) => {
+                      const target = e.currentTarget;
+                      if (target.dataset.fallbackApplied) return;
+                      target.dataset.fallbackApplied = 'true';
+                      target.src = product.image;
+                    }}
+                    className={`h-[280px] w-full object-contain transition-all duration-300 sm:h-[340px] ${
+                      isActive ? 'drop-shadow-xl' : ''
+                    }`}
                     whileHover={isActive ? { scale: 1.04 } : undefined}
                     transition={{ duration: 0.3 }}
                   />
@@ -105,7 +135,7 @@ export function ShopTheLook({ onQuickView }: ShopTheLookProps) {
                       className="mt-3 inline-flex items-center gap-2 rounded-full bg-[#0B090A] px-4 py-2 text-xs font-semibold text-white shadow-lg transition-colors hover:bg-[#BA181B]"
                     >
                       <span className="max-w-[130px] truncate">{product.name}</span>
-                      <span className="shrink-0 font-bold text-[#BA181B]">₹{product.price}</span>
+                      <span className="shrink-0 font-bold text-[#BA181B]">• ₹{product.price}</span>
                       <span className="shrink-0">→</span>
                     </motion.button>
                   )}

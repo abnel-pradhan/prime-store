@@ -33,6 +33,12 @@ export interface Product {
   fit: string;
   description: string;
   image: string;
+  frontImage: string;
+  modelImage?: string;
+  gallery: string[];
+  isTrending?: boolean;
+  inStock?: boolean;
+  heroBg?: string;
   sizes: TeeSize[];
   specs: FabricSpec[];
   stockNote: string;

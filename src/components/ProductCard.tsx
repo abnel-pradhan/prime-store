@@ -1,11 +1,11 @@
-import { motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import { Heart, ShoppingBag, Star } from 'lucide-react';
 import { useState } from 'react';
 import type { Product } from '../types/store';
 
 interface ProductCardProps {
   product: Product;
-  isCenter: boolean;
+  isCenter?: boolean;
   isWishlisted: boolean;
   onToggleWishlist: (productId: string) => void;
   onQuickView: (product: Product) => void;
@@ -14,15 +14,17 @@ interface ProductCardProps {
 
 export function ProductCard({
   product,
-  isCenter,
+  isCenter = true,
   isWishlisted,
   onToggleWishlist,
   onQuickView,
   onAddToCart,
 }: ProductCardProps) {
-  const [imageDot, setImageDot] = useState<number>(0);
+  const [isHovered, setIsHovered] = useState(false);
   const [heartPop, setHeartPop] = useState(false);
   const [addedToCart, setAddedToCart] = useState(false);
+
+  const isOutOfStock = product.inStock === false;
 
   const handleWishlist = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -33,6 +35,7 @@ export function ProductCard({
 
   const handleAddToCart = (e: React.MouseEvent) => {
     e.stopPropagation();
+    if (isOutOfStock) return;
     onAddToCart(product);
     setAddedToCart(true);
     setTimeout(() => setAddedToCart(false), 900);
@@ -40,15 +43,23 @@ export function ProductCard({
 
   return (
     <div
-      className={`relative flex h-full flex-col rounded-2xl border border-[#D3D3D3] bg-[#FFFFFF] p-6 transition-shadow duration-300 ${
-        isCenter ? 'shadow-card-center' : 'shadow-card-side hover:shadow-card-center'
+      onMouseEnter={() => setIsHovered(true)}
+      onMouseLeave={() => setIsHovered(false)}
+      className={`group relative flex h-full flex-col rounded-2xl border border-[#D3D3D3] bg-[#FFFFFF] p-6 transition-shadow duration-300 ${
+        isCenter ? 'shadow-card-side hover:shadow-card-center' : 'shadow-card-side hover:shadow-card-center'
       }`}
     >
-      {/* Top Row: Crimson-tinted Pill Badge + Heart Wishlist */}
+      {/* Top Row: Crimson-tinted Pill Badge (or SOLD OUT) + Heart Wishlist */}
       <div className="flex items-center justify-between gap-2">
-        <span className="inline-flex items-center rounded-full bg-[#F5F3F4] px-3 py-1 text-[11px] font-bold uppercase tracking-wide text-[#A4161A]">
-          {product.badge}
-        </span>
+        {isOutOfStock ? (
+          <span className="inline-flex items-center rounded-full bg-[#0B090A] px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-white">
+            SOLD OUT
+          </span>
+        ) : (
+          <span className="inline-flex items-center rounded-full bg-[#F5F3F4] px-3 py-1 text-[11px] font-bold uppercase tracking-wide text-[#A4161A]">
+            {product.badge}
+          </span>
+        )}
 
         <motion.button
           type="button"
@@ -74,7 +85,7 @@ export function ProductCard({
         </motion.button>
       </div>
 
-      {/* Image Area: Generous clean whitespace, soft drop shadow, pagination dots */}
+      {/* Image Area: Back view by default, crossfade + zoom to Front View on hover */}
       <div
         onClick={() => onQuickView(product)}
         role="button"
@@ -86,44 +97,48 @@ export function ProductCard({
           }
         }}
         aria-label={`Quick view ${product.name}`}
-        className="group relative my-4 flex flex-1 cursor-pointer flex-col items-center justify-center py-3"
+        className={`relative my-4 flex h-56 flex-1 cursor-pointer items-center justify-center overflow-hidden rounded-xl py-2 transition-opacity sm:h-60 ${
+          isOutOfStock ? 'opacity-70' : ''
+        }`}
       >
-        <motion.img
+        {/* Default / Back View */}
+        <img
           src={product.image}
-          alt={product.name}
-          whileHover={{ scale: 1.05 }}
-          transition={{ duration: 0.3, ease: 'easeOut' }}
-          className={`h-52 w-auto object-contain drop-shadow-[0_18px_22px_rgba(11,9,10,0.16)] sm:h-56 ${
-            imageDot === 1
-              ? 'scale-105'
-              : imageDot === 2
-                ? 'scale-95'
-                : ''
+          alt={`${product.name} back view`}
+          className={`h-52 w-auto object-contain drop-shadow-[0_18px_22px_rgba(11,9,10,0.16)] transition-all duration-300 ease-out sm:h-56 ${
+            isHovered ? 'scale-104 opacity-0' : 'scale-100 opacity-100'
           }`}
         />
 
-        {/* Small Image Pagination Dots */}
-        <div
-          className="mt-4 flex items-center gap-1.5"
-          onClick={(e) => e.stopPropagation()}
-        >
-          {[0, 1, 2].map((dot) => {
-            const active = imageDot === dot;
-            return (
-              <button
-                key={dot}
-                type="button"
-                aria-label={`Preview angle ${dot + 1} for ${product.name}`}
-                onClick={() => setImageDot(dot)}
-                className={`h-1.5 rounded-full transition-all ${
-                  active
-                    ? 'w-4 bg-[#BA181B]'
-                    : 'w-1.5 bg-[#D3D3D3] hover:bg-[#B1A7A6]'
-                }`}
-              />
-            );
-          })}
-        </div>
+        {/* Front View revealed on hover */}
+        <img
+          src={product.frontImage || product.image}
+          alt={`${product.name} front view`}
+          onError={(e) => {
+            const target = e.currentTarget;
+            if (target.dataset.fallbackApplied) return;
+            target.dataset.fallbackApplied = 'true';
+            target.src = product.image;
+          }}
+          className={`absolute inset-0 m-auto h-52 w-auto object-contain drop-shadow-[0_18px_22px_rgba(11,9,10,0.18)] transition-all duration-300 ease-out sm:h-56 ${
+            isHovered ? 'scale-[1.04] opacity-100' : 'scale-100 opacity-0'
+          }`}
+        />
+
+        {/* Subtle "Front View" badge on hover */}
+        <AnimatePresence>
+          {isHovered && (
+            <motion.span
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 4 }}
+              transition={{ duration: 0.2 }}
+              className="pointer-events-none absolute bottom-2 right-2 rounded-full bg-[#0B090A]/80 px-2.5 py-0.5 text-[10px] font-semibold tracking-wide text-white backdrop-blur-sm"
+            >
+              Front View
+            </motion.span>
+          )}
+        </AnimatePresence>
       </div>
 
       {/* Info Area */}
@@ -131,7 +146,7 @@ export function ProductCard({
         onClick={() => onQuickView(product)}
         className="cursor-pointer space-y-1.5"
       >
-        <h3 className="font-display text-lg font-bold tracking-[-0.03em] text-[#0B090A] transition-colors hover:text-[#BA181B]">
+        <h3 className="font-display text-base font-bold tracking-[-0.03em] text-[#0B090A] transition-colors hover:text-[#BA181B]">
           {product.name}
         </h3>
 
@@ -146,10 +161,10 @@ export function ProductCard({
         </div>
       </div>
 
-      {/* Bottom Row: Bold Price + Center Pill or Side Compact Cart Icon Button */}
+      {/* Bottom Row: Bold Price + Add to Cart Pill */}
       <div className="mt-5 flex items-center justify-between border-t border-[#F5F3F4] pt-4">
         <div className="flex items-baseline gap-2">
-          <span className="font-display text-2xl font-bold tracking-[-0.03em] text-[#0B090A]">
+          <span className="font-display text-xl font-bold tracking-[-0.03em] text-[#0B090A]">
             ₹{product.price}
           </span>
           {product.originalPrice && (
@@ -159,39 +174,24 @@ export function ProductCard({
           )}
         </div>
 
-        {isCenter ? (
-          <motion.button
-            type="button"
-            whileHover={{ scale: 1.02 }}
-            whileTap={{ scale: 0.95 }}
-            transition={{ type: 'spring', stiffness: 450, damping: 25 }}
-            onClick={handleAddToCart}
-            className={`inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-xs font-semibold transition-colors duration-200 ${
-              addedToCart
+        <motion.button
+          type="button"
+          disabled={isOutOfStock}
+          whileHover={isOutOfStock ? undefined : { scale: 1.02 }}
+          whileTap={isOutOfStock ? undefined : { scale: 0.95 }}
+          transition={{ type: 'spring', stiffness: 450, damping: 25 }}
+          onClick={handleAddToCart}
+          className={`inline-flex items-center gap-2 rounded-full px-4 py-2.5 text-xs font-semibold transition-colors duration-200 ${
+            isOutOfStock
+              ? 'cursor-not-allowed bg-[#D3D3D3] text-[#6B6B6B]'
+              : addedToCart
                 ? 'bg-emerald-600 text-white'
                 : 'bg-[#161A1D] text-white hover:bg-[#BA181B]'
-            }`}
-          >
-            <ShoppingBag className="h-3.5 w-3.5" />
-            {addedToCart ? 'Added ✓' : 'Add to Cart'}
-          </motion.button>
-        ) : (
-          <motion.button
-            type="button"
-            whileHover={{ scale: 1.06 }}
-            whileTap={{ scale: 0.94 }}
-            transition={{ type: 'spring', stiffness: 450, damping: 25 }}
-            onClick={handleAddToCart}
-            aria-label={`Add ${product.name} to cart`}
-            className={`inline-flex h-10 w-10 items-center justify-center rounded-xl transition-colors duration-200 ${
-              addedToCart
-                ? 'bg-emerald-600 text-white'
-                : 'bg-[#161A1D] text-white hover:bg-[#BA181B]'
-            }`}
-          >
-            <ShoppingBag className="h-4 w-4" />
-          </motion.button>
-        )}
+          }`}
+        >
+          <ShoppingBag className="h-3.5 w-3.5" />
+          {isOutOfStock ? 'Sold Out' : addedToCart ? 'Added ✓' : 'Add to Cart'}
+        </motion.button>
       </div>
     </div>
   );

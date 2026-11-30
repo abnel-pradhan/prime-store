@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { CheckCircle2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ADMIN_EMAIL, AdminPanel } from './components/AdminPanel';
 import { AffiliateModal } from './components/AffiliateModal';
 import { BrandMarquee } from './components/BrandMarquee';
 import { CartDrawer } from './components/CartDrawer';
@@ -15,6 +16,7 @@ import { ProfileDrawer } from './components/ProfileDrawer';
 import { ShopTheLook } from './components/ShopTheLook';
 import { TrackOrderModal } from './components/TrackOrderModal';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { ProductsProvider } from './context/ProductsContext';
 import { useReferral } from './hooks/useReferral';
 import { supabase } from './lib/supabaseClient';
 import type { CartItem, OrderRecord, Product, TeeSize } from './types/store';
@@ -48,9 +50,22 @@ function AppContent() {
   const [isTrackOpen, setIsTrackOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isAffiliateOpen, setIsAffiliateOpen] = useState(false);
+  const [isAdminOpen, setIsAdminOpen] = useState(false);
   const [pendingCheckout, setPendingCheckout] = useState(false);
   const [trackOrderId, setTrackOrderId] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  // Support opening Admin Panel via #admin hash when signed in as admin
+  useEffect(() => {
+    const checkAdminHash = () => {
+      if (window.location.hash === '#admin' && user?.email === ADMIN_EMAIL) {
+        setIsAdminOpen(true);
+      }
+    };
+    checkAdminHash();
+    window.addEventListener('hashchange', checkAdminHash);
+    return () => window.removeEventListener('hashchange', checkAdminHash);
+  }, [user]);
 
   // Listen for PASSWORD_RECOVERY event and auto-open profile drawer in reset mode
   useEffect(() => {
@@ -249,6 +264,10 @@ function AppContent() {
           }}
           onAddToCart={handleAddToCart}
           onOpenAffiliate={() => setIsAffiliateOpen(true)}
+          onOpenAdmin={() => {
+            setIsProfileOpen(false);
+            setIsAdminOpen(true);
+          }}
         />
       )}
 
@@ -276,6 +295,11 @@ function AppContent() {
         onClose={() => setIsAffiliateOpen(false)}
       />
 
+      <AdminPanel
+        isOpen={isAdminOpen}
+        onClose={() => setIsAdminOpen(false)}
+      />
+
       <AnimatePresence>
         {toastMessage && (
           <motion.div
@@ -296,7 +320,9 @@ function AppContent() {
 export function App() {
   return (
     <AuthProvider>
-      <AppContent />
+      <ProductsProvider>
+        <AppContent />
+      </ProductsProvider>
     </AuthProvider>
   );
 }

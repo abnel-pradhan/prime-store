@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
-import { PRODUCTS } from '../data/products';
+import { useProducts } from '../context/ProductsContext';
 import type { Product, TeeSize } from '../types/store';
 
 interface HeroProps {
@@ -10,12 +10,17 @@ interface HeroProps {
 }
 
 export function Hero({ onAddToCart, onQuickViewProduct }: HeroProps) {
+  const { products } = useProducts();
+  const trendingList = products.filter((p) => p.isTrending).slice(0, 5);
+  const trendingDrops = trendingList.length > 0 ? trendingList : products.slice(0, 5);
   const [activeIndex, setActiveIndex] = useState<number>(0);
   const [selectedSize, setSelectedSize] = useState<TeeSize>('L');
   const [addedToCart, setAddedToCart] = useState(false);
 
-  const activeProduct = PRODUCTS[activeIndex];
-  const totalSlides = PRODUCTS.length;
+  const safeIndex = activeIndex >= trendingDrops.length ? 0 : activeIndex;
+  const activeProduct = trendingDrops[safeIndex] ?? trendingDrops[0];
+  const totalSlides = trendingDrops.length;
+  const isOutOfStock = activeProduct?.inStock === false;
 
   const handleNext = useCallback(() => {
     setActiveIndex((prev) => (prev + 1) % totalSlides);
@@ -49,14 +54,14 @@ export function Hero({ onAddToCart, onQuickViewProduct }: HeroProps) {
       className="relative h-screen min-h-[650px] w-full overflow-hidden bg-[#0B090A]"
     >
       {/* Dynamic Radial Gradient Layers with smooth 700ms crossfade */}
-      {PRODUCTS.map((drop, index) => (
+      {trendingDrops.map((drop, index) => (
         <div
           key={drop.id}
           aria-hidden="true"
           className={`pointer-events-none absolute inset-0 transition-opacity duration-700 ease-in-out ${
             index === activeIndex ? 'opacity-100' : 'opacity-0'
           }`}
-          style={{ background: drop.heroGradient }}
+          style={{ background: drop.heroBg ?? drop.heroGradient }}
         />
       ))}
 
@@ -272,21 +277,29 @@ export function Hero({ onAddToCart, onQuickViewProduct }: HeroProps) {
 
             <motion.button
               type="button"
-              whileHover={{ scale: 1.02 }}
-              whileTap={{ scale: 0.95 }}
+              disabled={isOutOfStock}
+              whileHover={isOutOfStock ? undefined : { scale: 1.02 }}
+              whileTap={isOutOfStock ? undefined : { scale: 0.95 }}
               transition={{ type: 'spring', stiffness: 450, damping: 25 }}
               onClick={() => {
+                if (isOutOfStock) return;
                 onAddToCart(activeProduct, selectedSize, 1);
                 setAddedToCart(true);
                 setTimeout(() => setAddedToCart(false), 900);
               }}
               className={`inline-flex w-fit items-center justify-center rounded-full px-6 py-3 text-sm font-semibold shadow-[0_10px_28px_-6px_rgba(0,0,0,0.45)] transition-colors ${
-                addedToCart
-                  ? 'bg-emerald-500 text-white'
-                  : 'bg-white text-[#0B090A] hover:bg-white/95'
+                isOutOfStock
+                  ? 'cursor-not-allowed bg-white/25 text-white/60'
+                  : addedToCart
+                    ? 'bg-emerald-500 text-white'
+                    : 'bg-white text-[#0B090A] hover:bg-white/95'
               }`}
             >
-              {addedToCart ? 'Added ✓' : `Add to Cart — ${selectedSize}`}
+              {isOutOfStock
+                ? 'Out of Stock'
+                : addedToCart
+                  ? 'Added ✓'
+                  : `Add to Cart — ${selectedSize}`}
             </motion.button>
           </div>
 

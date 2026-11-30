@@ -33,12 +33,14 @@ export function ProductModal({
   const [selectedSize, setSelectedSize] = useState<TeeSize>('L');
   const [quantity, setQuantity] = useState<number>(1);
   const [addedToCart, setAddedToCart] = useState(false);
+  const [activeImageIdx, setActiveImageIdx] = useState<number>(0);
 
   useEffect(() => {
     if (!product) return;
     setSelectedSize('L');
     setQuantity(1);
     setAddedToCart(false);
+    setActiveImageIdx(0);
   }, [product]);
 
   useEffect(() => {
@@ -49,6 +51,14 @@ export function ProductModal({
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
   }, [product, onClose]);
+
+  const gallery = product
+    ? product.gallery?.length
+      ? product.gallery
+      : [product.image, product.frontImage].filter(Boolean)
+    : [];
+
+  const activeImage = gallery[activeImageIdx] ?? product?.image ?? '';
 
   return (
     <AnimatePresence>
@@ -79,26 +89,78 @@ export function ProductModal({
             </button>
 
             <div className="grid grid-cols-1 md:grid-cols-12">
-              {/* Left Clean White Image Stage */}
-              <div className="relative flex flex-col items-center justify-center border-b border-[#D3D3D3] bg-[#FFFFFF] p-8 md:col-span-5 md:border-b-0 md:border-r">
+              {/* Left Multi-Image Gallery Stage */}
+              <div className="relative flex flex-col items-center justify-between border-b border-[#D3D3D3] bg-[#FFFFFF] p-6 sm:p-8 md:col-span-5 md:border-b-0 md:border-r">
                 <span className="mb-3 rounded-full bg-[#F5F3F4] px-3 py-1 text-[11px] font-bold uppercase tracking-wide text-[#A4161A]">
                   {product.badge}
                 </span>
 
-                <motion.div
-                  className="relative group"
-                  initial={{ scale: 0.92, opacity: 0 }}
-                  animate={{ scale: 1, opacity: 1 }}
-                  transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
-                >
-                  <motion.img
-                    src={product.image}
-                    alt={product.name}
-                    whileHover={{ scale: 1.05 }}
-                    transition={{ duration: 0.35, ease: 'easeOut' }}
-                    className="relative z-10 h-64 w-auto object-contain drop-shadow-[0_24px_30px_rgba(11,9,10,0.2)] sm:h-80"
-                  />
-                </motion.div>
+                <div className="relative flex h-64 w-full items-center justify-center sm:h-80">
+                  <AnimatePresence mode="wait">
+                    <motion.img
+                      key={activeImage}
+                      src={activeImage}
+                      alt={`${product.name} view ${activeImageIdx + 1}`}
+                      initial={{ opacity: 0, scale: 0.92 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.95 }}
+                      whileHover={{ scale: 1.05 }}
+                      transition={{ duration: 0.25, ease: 'easeOut' }}
+                      onError={(e) => {
+                        const target = e.currentTarget;
+                        if (target.dataset.fallbackApplied) return;
+                        target.dataset.fallbackApplied = 'true';
+                        target.src = product.image;
+                      }}
+                      className="relative z-10 max-h-64 w-auto rounded-xl object-contain drop-shadow-[0_24px_30px_rgba(11,9,10,0.2)] sm:max-h-80"
+                    />
+                  </AnimatePresence>
+                </div>
+
+                {/* Clickable Thumbnails */}
+                {gallery.length > 1 && (
+                  <div className="mt-4 flex items-center justify-center gap-2.5">
+                    {gallery.map((imgSrc, idx) => {
+                      const isActive = idx === activeImageIdx;
+                      const label =
+                        idx === 0
+                          ? 'Back'
+                          : idx === 1
+                            ? 'Front'
+                            : idx === 2
+                              ? 'Model'
+                              : `Angle ${idx + 1}`;
+                      return (
+                        <motion.button
+                          key={`${imgSrc}-${idx}`}
+                          type="button"
+                          whileHover={{ scale: 1.04 }}
+                          whileTap={{ scale: 0.95 }}
+                          transition={{ type: 'spring', stiffness: 450, damping: 25 }}
+                          onClick={() => setActiveImageIdx(idx)}
+                          aria-label={`View ${label}`}
+                          className={`group relative flex h-14 w-14 items-center justify-center overflow-hidden rounded-xl border bg-[#F5F3F4] p-1 transition-all ${
+                            isActive
+                              ? 'border-[#BA181B] ring-2 ring-[#BA181B]/25'
+                              : 'border-[#D3D3D3] opacity-75 hover:opacity-100'
+                          }`}
+                        >
+                          <img
+                            src={imgSrc}
+                            alt={`${product.name} ${label}`}
+                            onError={(e) => {
+                              const target = e.currentTarget;
+                              if (target.dataset.fallbackApplied) return;
+                              target.dataset.fallbackApplied = 'true';
+                              target.src = product.image;
+                            }}
+                            className="h-full w-full rounded-lg object-contain"
+                          />
+                        </motion.button>
+                      );
+                    })}
+                  </div>
+                )}
 
                 <p className="mt-4 text-center text-xs text-[#6B6B6B]">
                   {product.stockNote}
@@ -234,10 +296,12 @@ export function ProductModal({
 
                   <motion.button
                     type="button"
-                    whileHover={{ scale: 1.02 }}
-                    whileTap={{ scale: 0.95 }}
+                    disabled={product.inStock === false}
+                    whileHover={product.inStock === false ? undefined : { scale: 1.02 }}
+                    whileTap={product.inStock === false ? undefined : { scale: 0.95 }}
                     transition={{ type: 'spring', stiffness: 450, damping: 25 }}
                     onClick={() => {
+                      if (product.inStock === false) return;
                       onAddToCart(product, selectedSize, quantity);
                       setAddedToCart(true);
                       setTimeout(() => {
@@ -246,13 +310,19 @@ export function ProductModal({
                       }, 900);
                     }}
                     className={`inline-flex flex-1 items-center justify-center gap-2 rounded-full px-6 py-3.5 text-sm font-semibold shadow-sm transition-colors ${
-                      addedToCart
-                        ? 'bg-emerald-600 text-white'
-                        : 'bg-[#161A1D] text-white hover:bg-[#BA181B]'
+                      product.inStock === false
+                        ? 'cursor-not-allowed bg-[#D3D3D3] text-[#6B6B6B]'
+                        : addedToCart
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-[#161A1D] text-white hover:bg-[#BA181B]'
                     }`}
                   >
                     <ShoppingBag className="h-4 w-4" />
-                    {addedToCart ? 'Added ✓' : `Add to Cart — ₹${product.price * quantity}`}
+                    {product.inStock === false
+                      ? 'Out of Stock'
+                      : addedToCart
+                        ? 'Added ✓'
+                        : `Add to Cart — ₹${product.price * quantity}`}
                   </motion.button>
                 </motion.div>
               </motion.div>
