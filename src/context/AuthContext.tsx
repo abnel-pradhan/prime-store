@@ -27,6 +27,8 @@ interface AuthContextType {
   loading: boolean;
   wishlist: string[];
   pastOrders: PastOrder[];
+  affiliateTier: string;
+  commissionRate: number;
   toggleWishlist: (productId: string) => Promise<void>;
   refreshOrders: () => Promise<void>;
   signOut: () => Promise<void>;
@@ -48,6 +50,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   });
   const [pastOrders, setPastOrders] = useState<PastOrder[]>([]);
+  const [affiliateTier, setAffiliateTier] = useState<string>('Free / Standard');
+  const [commissionRate, setCommissionRate] = useState<number>(0);
+
+  // Fetch NewarPrime package tier for affiliate commission rate
+  const fetchProfilePackage = async (userId: string) => {
+    try {
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('package_name')
+        .eq('id', userId)
+        .maybeSingle();
+
+      if (error || !data) {
+        setAffiliateTier('Free / Standard');
+        setCommissionRate(0);
+        return;
+      }
+
+      const pkg = data.package_name as string | null | undefined;
+      if (pkg === 'Pro Package') {
+        setAffiliateTier('Pro Partner');
+        setCommissionRate(6);
+      } else if (pkg === 'Starter Package') {
+        setAffiliateTier('Starter Partner');
+        setCommissionRate(3);
+      } else {
+        setAffiliateTier('Free / Standard');
+        setCommissionRate(0);
+      }
+    } catch {
+      setAffiliateTier('Free / Standard');
+      setCommissionRate(0);
+    }
+  };
 
   // Fetch wishlist from Supabase for logged-in user
   const fetchWishlist = async (userId: string) => {
@@ -82,6 +118,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (currentUser) {
         fetchWishlist(currentUser.id);
         fetchOrders(currentUser.id);
+        fetchProfilePackage(currentUser.id);
       }
       setLoading(false);
     });
@@ -95,8 +132,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (currentUser) {
         fetchWishlist(currentUser.id);
         fetchOrders(currentUser.id);
+        fetchProfilePackage(currentUser.id);
       } else {
         setPastOrders([]);
+        setAffiliateTier('Free / Standard');
+        setCommissionRate(0);
         const saved = localStorage.getItem(LOCAL_WISHLIST_KEY);
         setWishlist(saved ? JSON.parse(saved) : []);
       }
@@ -145,6 +185,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         loading,
         wishlist,
         pastOrders,
+        affiliateTier,
+        commissionRate,
         toggleWishlist,
         refreshOrders,
         signOut,

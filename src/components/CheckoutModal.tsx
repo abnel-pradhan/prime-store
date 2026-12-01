@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { useProducts } from '../context/ProductsContext';
 import { lookupIndianPincode } from '../lib/pincodeLookup';
 import { supabase } from '../lib/supabaseClient';
 import type { CartItem, OrderRecord } from '../types/store';
@@ -55,6 +56,7 @@ export function CheckoutModal({
   onTrackOrder,
 }: CheckoutModalProps) {
   const { user, refreshOrders } = useAuth();
+  const { refreshProducts } = useProducts();
 
   // Customer info
   const [fullName, setFullName] = useState('');
@@ -206,7 +208,43 @@ export function CheckoutModal({
     }
 
     try {
-      const { error } = await supabase.from('store_orders').insert({
+      // Check np_store_ref in localStorage for valid non-expired, non-self referral
+      let referredBy: string | null = null;
+      let commissionRate = 0;
+      let commissionAmount = referralCode ? Math.round(total * 0.1) : 0;
+      let commissionStatus: string | undefined;
+
+      try {
+        const rawStoreRef = localStorage.getItem('np_store_ref');
+        if (rawStoreRef) {
+          const parsed = JSON.parse(rawStoreRef) as {
+            refId?: string;
+            expiresAt?: number;
+          };
+          if (
+            parsed?.refId &&
+            typeof parsed.expiresAt === 'number' &&
+            parsed.expiresAt > Date.now() &&
+            parsed.refId !== user?.id
+          ) {
+            const { data: rpcRate, error: rpcErr } = await supabase.rpc(
+              'get_referrer_commission_rate',
+              { p_ref_id: parsed.refId }
+            );
+            const numericRate = Number(rpcRate ?? 0);
+            if (!rpcErr && numericRate > 0) {
+              referredBy = parsed.refId;
+              commissionRate = numericRate;
+              commissionAmount = Math.round((total * numericRate) / 100);
+              commissionStatus = 'pending';
+            }
+          }
+        }
+      } catch (refErr) {
+        console.error('Referral commission lookup failed:', refErr);
+      }
+
+      const orderPayload: Record<string, unknown> = {
         order_code: orderId,
         user_id: user?.id ?? null,
         customer_name: fullName.trim(),
@@ -228,14 +266,36 @@ export function CheckoutModal({
         payment_status: 'paid',
         order_status: 'placed',
         affiliate_ref_code: referralCode,
-        commission_amount: referralCode ? Math.round(total * 0.1) : 0,
+        commission_amount: commissionAmount,
         commission_credited: false,
-      });
+      };
+
+      if (referredBy && commissionRate > 0) {
+        orderPayload.referred_by = referredBy;
+        orderPayload.commission_rate = commissionRate;
+        orderPayload.commission_status = commissionStatus;
+      }
+
+      const { error } = await supabase.from('store_orders').insert(orderPayload);
 
       if (error) {
         console.error('Supabase insert error:', error.message, '|', error.details, '|', error.hint);
-      } else if (user) {
-        await refreshOrders();
+      } else {
+        for (const item of items) {
+          try {
+            await supabase.rpc('deduct_product_stock', {
+              p_product_id: item.productId,
+              p_size: item.size,
+              p_qty: item.quantity,
+            });
+          } catch (rpcErr) {
+            console.error('Stock deduction failed for', item.productId, rpcErr);
+          }
+        }
+        await refreshProducts();
+        if (user) {
+          await refreshOrders();
+        }
       }
     } catch (err) {
       console.error('Order save failed:', err);

@@ -1,21 +1,33 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  AlertTriangle,
   Check,
   CheckCircle2,
   ChevronDown,
+  Clock,
+  Copy,
   Edit3,
+  ExternalLink,
+  Eye,
   ImagePlus,
+  IndianRupee,
   Loader2,
+  MapPin,
   Minus,
+  Package,
+  Phone,
   Plus,
+  RefreshCw,
   Search,
   ShieldCheck,
+  ShoppingBag,
   Sparkles,
   Trash2,
+  Truck,
   Upload,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useProducts } from '../context/ProductsContext';
 import { supabase } from '../lib/supabaseClient';
@@ -83,6 +95,41 @@ const CATEGORY_OPTIONS: ProductCategory[] = [
   'Faith',
 ];
 const ALL_SIZES: TeeSize[] = ['M', 'L', 'XL'];
+const SLOT_NUMBERS = [1, 2, 3, 4, 5] as const;
+const ORDER_STATUSES = ['Confirmed', 'Packed', 'Shipped', 'Delivered'] as const;
+type OrderStatusOption = (typeof ORDER_STATUSES)[number];
+type AdminTab = 'products' | 'orders';
+
+interface AdminOrderItem {
+  productId?: string;
+  name: string;
+  size: string;
+  quantity: number;
+  price: number;
+}
+
+interface AdminOrder {
+  id: string;
+  order_code?: string | null;
+  created_at: string;
+  customer_name?: string | null;
+  customer_phone?: string | null;
+  shipping_address?: string | null;
+  city?: string | null;
+  state?: string | null;
+  pincode?: string | null;
+  items?: AdminOrderItem[] | null;
+  total_amount?: number | null;
+  total?: number | null;
+  payment_status?: string | null;
+  status?: string | null;
+  order_status?: string | null;
+  tracking_number?: string | null;
+  awb_tracking_id?: string | null;
+  commission_rate?: number | null;
+  commission_amount?: number | null;
+  commission_status?: string | null;
+}
 
 interface CustomDropdownProps<T extends string> {
   label: string;
@@ -180,6 +227,9 @@ interface FormState {
   description: string;
   inStock: boolean;
   isTrending: boolean;
+  showInLookbook: boolean;
+  heroOrder: number;
+  lookbookOrder: number;
   heroBg: string;
   accentColor: string;
   sizeStock: Record<TeeSize, number>;
@@ -200,6 +250,9 @@ const INITIAL_FORM: FormState = {
   description: '',
   inStock: true,
   isTrending: false,
+  showInLookbook: false,
+  heroOrder: 1,
+  lookbookOrder: 1,
   heroBg: HERO_PRESETS[0].gradient,
   accentColor: HERO_PRESETS[0].accent,
   sizeStock: { M: 5, L: 5, XL: 5 },
@@ -217,10 +270,19 @@ function slugifyId(name: string): string {
   return base || `drop-${Date.now()}`;
 }
 
+function normalizeOrderStatus(raw?: string | null): OrderStatusOption {
+  const s = (raw || '').toLowerCase();
+  if (s === 'delivered') return 'Delivered';
+  if (s === 'shipped') return 'Shipped';
+  if (s === 'packed') return 'Packed';
+  return 'Confirmed';
+}
+
 export function AdminPanel({ isOpen, onClose }: AdminPanelProps) {
   const { user } = useAuth();
   const { products, loading, refreshProducts } = useProducts();
 
+  const [activeTab, setActiveTab] = useState<AdminTab>('products');
   const [form, setForm] = useState<FormState>(INITIAL_FORM);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
@@ -243,6 +305,52 @@ export function AdminPanel({ isOpen, onClose }: AdminPanelProps) {
   const [toast, setToast] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  // Orders state
+  const [orders, setOrders] = useState<AdminOrder[]>([]);
+  const [ordersLoading, setOrdersLoading] = useState(false);
+  const [orderEdits, setOrderEdits] = useState<
+    Record<string, { status: OrderStatusOption; tracking: string }>
+  >({});
+  const [savingOrderId, setSavingOrderId] = useState<string | null>(null);
+
+  const fetchOrders = useCallback(async () => {
+    setOrdersLoading(true);
+    try {
+      const { data, error } = await supabase
+        .from('store_orders')
+        .select('*')
+        .order('created_at', { ascending: false });
+
+      if (error) throw error;
+      const rows = (data || []) as AdminOrder[];
+      setOrders(rows);
+
+      const initialEdits: Record<
+        string,
+        { status: OrderStatusOption; tracking: string }
+      > = {};
+      for (const row of rows) {
+        initialEdits[row.id] = {
+          status: normalizeOrderStatus(row.status || row.order_status),
+          tracking: row.tracking_number || row.awb_tracking_id || '',
+        };
+      }
+      setOrderEdits(initialEdits);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Failed to load orders.'
+      );
+    } finally {
+      setOrdersLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (isOpen && user?.email === ADMIN_EMAIL) {
+      void fetchOrders();
+    }
+  }, [isOpen, user?.email, fetchOrders]);
+
   useEffect(() => {
     if (!toast) return;
     const t = window.setTimeout(() => setToast(null), 3200);
@@ -261,6 +369,57 @@ export function AdminPanel({ isOpen, onClose }: AdminPanelProps) {
       return catMatch && textMatch;
     });
   }, [products, searchQuery, filterCat]);
+
+  // Quick Stats calculations
+  const stats = useMemo(() => {
+    const totalRevenue = orders.reduce((sum, o) => {
+      const pStatus = (o.payment_status || '').toLowerCase();
+      const oStatus = (o.status || o.order_status || '').toLowerCase();
+      if (
+        pStatus === 'paid' ||
+        pStatus === 'confirmed' ||
+        oStatus === 'confirmed' ||
+        oStatus === 'placed' ||
+        oStatus === 'packed' ||
+        oStatus === 'shipped' ||
+        oStatus === 'delivered'
+      ) {
+        return sum + Number(o.total_amount ?? o.total ?? 0);
+      }
+      return sum;
+    }, 0);
+
+    const pendingOrders = orders.filter((o) => {
+      const s = (o.status || o.order_status || '').toLowerCase();
+      return s !== 'delivered' && s !== 'cancelled';
+    }).length;
+
+    const lowStockAlerts = products.filter((p) => {
+      if (p.inStock === false) return true;
+      if (!p.sizeStock) return false;
+      return ALL_SIZES.some((s) => {
+        const qty = Number(p.sizeStock?.[s] ?? 0);
+        return qty >= 1 && qty <= 2;
+      });
+    }).length;
+
+    return {
+      totalRevenue,
+      pendingOrders,
+      totalProducts: products.length,
+      lowStockAlerts,
+    };
+  }, [orders, products]);
+
+  const heroSlotsUsed = useMemo(
+    () => products.filter((p) => p.isTrending).length,
+    [products]
+  );
+
+  const lookbookSlotsUsed = useMemo(
+    () => products.filter((p) => p.showInLookbook).length,
+    [products]
+  );
 
   if (!isOpen || user?.email !== ADMIN_EMAIL) return null;
 
@@ -283,9 +442,7 @@ export function AdminPanel({ isOpen, onClose }: AdminPanelProps) {
     setShowForm(true);
   };
 
-  const openEditForm = (product: Product) => {
-    resetForm();
-    setEditingId(product.id);
+  const buildFormFromProduct = (product: Product, isClone: boolean): FormState => {
     const derivedSizeStock: Record<TeeSize, number> = product.sizeStock
       ? {
           M: Number(product.sizeStock.M ?? 0),
@@ -298,9 +455,9 @@ export function AdminPanel({ isOpen, onClose }: AdminPanelProps) {
           XL: product.sizes.includes('XL') ? 5 : 0,
         };
 
-    setForm({
-      id: product.id,
-      name: product.name,
+    return {
+      id: isClone ? '' : product.id,
+      name: isClone ? `${product.name} (Copy)` : product.name,
       price: String(product.price),
       originalPrice: product.originalPrice ? String(product.originalPrice) : '',
       category: product.category,
@@ -308,7 +465,10 @@ export function AdminPanel({ isOpen, onClose }: AdminPanelProps) {
       badge: product.badge,
       description: product.description,
       inStock: product.inStock !== false,
-      isTrending: Boolean(product.isTrending),
+      isTrending: isClone ? false : Boolean(product.isTrending),
+      showInLookbook: isClone ? false : Boolean(product.showInLookbook),
+      heroOrder: product.heroOrder ?? 1,
+      lookbookOrder: product.lookbookOrder ?? 1,
       heroBg: product.heroBg || product.heroGradient || HERO_PRESETS[0].gradient,
       accentColor: product.accentColor || HERO_PRESETS[0].accent,
       sizeStock: derivedSizeStock,
@@ -316,7 +476,23 @@ export function AdminPanel({ isOpen, onClose }: AdminPanelProps) {
       frontImage: product.frontImage || product.image,
       modelImage: product.modelImage || '',
       gallery: product.gallery || [],
-    });
+    };
+  };
+
+  const openEditForm = (product: Product) => {
+    resetForm();
+    setEditingId(product.id);
+    setForm(buildFormFromProduct(product, false));
+    setBackPreview(product.image);
+    setFrontPreview(product.frontImage || product.image);
+    setModelPreview(product.modelImage || '');
+    setShowForm(true);
+  };
+
+  const openCloneForm = (product: Product) => {
+    resetForm();
+    setEditingId(null);
+    setForm(buildFormFromProduct(product, true));
     setBackPreview(product.image);
     setFrontPreview(product.frontImage || product.image);
     setModelPreview(product.modelImage || '');
@@ -384,6 +560,29 @@ export function AdminPanel({ isOpen, onClose }: AdminPanelProps) {
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : 'Could not update trending flag.'
+      );
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleToggleLookbook = async (product: Product) => {
+    setBusyId(product.id);
+    setErrorMsg(null);
+    const nextLookbook = !product.showInLookbook;
+    try {
+      const { error } = await supabase
+        .from('store_products')
+        .update({ show_in_lookbook: nextLookbook })
+        .eq('id', product.id);
+      if (error) throw error;
+      await refreshProducts();
+      setToast(
+        `${product.name} ${nextLookbook ? 'added to' : 'removed from'} Shop the Look`
+      );
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Could not update Lookbook flag.'
       );
     } finally {
       setBusyId(null);
@@ -510,6 +709,9 @@ export function AdminPanel({ isOpen, onClose }: AdminPanelProps) {
           'Structured 220 GSM combed cotton with crisp HD DTF artwork.',
         in_stock: form.inStock && hasAnyStock,
         is_trending: form.isTrending,
+        show_in_lookbook: form.showInLookbook,
+        hero_order: form.heroOrder,
+        lookbook_order: form.lookbookOrder,
         size_stock: form.sizeStock,
         sizes: availableSizes.length > 0 ? availableSizes : ['M', 'L', 'XL'],
         hero_bg: form.heroBg,
@@ -543,6 +745,56 @@ export function AdminPanel({ isOpen, onClose }: AdminPanelProps) {
     }
   };
 
+  const handleSaveOrderUpdate = async (order: AdminOrder) => {
+    const edit = orderEdits[order.id];
+    if (!edit) return;
+    setSavingOrderId(order.id);
+    setErrorMsg(null);
+    try {
+      const shouldApproveCommission =
+        edit.status === 'Delivered' && (order.commission_amount ?? 0) > 0;
+
+      const updatePayload: Record<string, unknown> = {
+        status: edit.status,
+        tracking_number: edit.tracking.trim() || null,
+      };
+      if (shouldApproveCommission) {
+        updatePayload.commission_status = 'approved';
+      }
+
+      const { error } = await supabase
+        .from('store_orders')
+        .update(updatePayload)
+        .eq('id', order.id);
+
+      if (error) throw error;
+
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.id === order.id
+            ? {
+                ...o,
+                status: edit.status,
+                tracking_number: edit.tracking.trim() || null,
+                commission_status: shouldApproveCommission
+                  ? 'approved'
+                  : o.commission_status,
+              }
+            : o
+        )
+      );
+      setToast(
+        `Order ${order.order_code || order.id.slice(0, 8)} updated to ${edit.status}`
+      );
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Failed to update order.'
+      );
+    } finally {
+      setSavingOrderId(null);
+    }
+  };
+
   return (
     <AnimatePresence>
       <motion.div
@@ -555,7 +807,7 @@ export function AdminPanel({ isOpen, onClose }: AdminPanelProps) {
         <header className="sticky top-0 z-30 border-b border-[#D3D3D3]/80 bg-white/85 backdrop-blur-md">
           <div className="mx-auto max-w-7xl px-4 py-3 sm:px-8">
             <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
+              <div className="flex min-w-0 items-center gap-3">
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0B090A] text-white">
                   <ShieldCheck className="h-5 w-5 text-[#BA181B]" />
                 </div>
@@ -575,17 +827,31 @@ export function AdminPanel({ isOpen, onClose }: AdminPanelProps) {
               </div>
 
               <div className="flex items-center gap-2">
-                <motion.button
-                  type="button"
-                  whileHover={{ scale: 1.02 }}
-                  whileTap={{ scale: 0.95 }}
-                  transition={{ type: 'spring', stiffness: 450, damping: 25 }}
-                  onClick={openNewForm}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-[#0B090A] px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#BA181B]"
-                >
-                  <Plus className="h-4 w-4" />
-                  <span>Add Tee</span>
-                </motion.button>
+                {activeTab === 'products' ? (
+                  <motion.button
+                    type="button"
+                    whileHover={{ scale: 1.02 }}
+                    whileTap={{ scale: 0.95 }}
+                    transition={{ type: 'spring', stiffness: 450, damping: 25 }}
+                    onClick={openNewForm}
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-[#0B090A] px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#BA181B]"
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span>Add Tee</span>
+                  </motion.button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void fetchOrders()}
+                    disabled={ordersLoading}
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-[#D3D3D3] bg-white px-4 py-2 text-xs font-semibold text-[#0B090A] transition hover:border-[#0B090A] disabled:opacity-50"
+                  >
+                    <RefreshCw
+                      className={`h-3.5 w-3.5 ${ordersLoading ? 'animate-spin' : ''}`}
+                    />
+                    <span>Refresh</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={onClose}
@@ -597,176 +863,505 @@ export function AdminPanel({ isOpen, onClose }: AdminPanelProps) {
               </div>
             </div>
 
-            {/* Search & Category Filter Bar */}
-            <div className="mt-3 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-              <div className="relative flex-1 sm:max-w-xs">
-                <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B6B6B]" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search tees, colorway..."
-                  className="min-h-[44px] w-full rounded-xl border border-[#D3D3D3] bg-[#F5F3F4]/70 pl-10 pr-3.5 text-sm outline-none focus:border-[#0B090A]"
-                />
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1.5">
-                {(['All', ...CATEGORY_OPTIONS] as const).map((cat) => {
-                  const active = filterCat === cat;
-                  return (
-                    <button
-                      key={cat}
-                      type="button"
-                      onClick={() => setFilterCat(cat)}
-                      className={`min-h-[36px] rounded-full border px-3 py-1 text-xs font-semibold transition ${
-                        active
-                          ? 'border-[#0B090A] bg-[#0B090A] text-white'
-                          : 'border-[#D3D3D3] bg-white text-[#6B6B6B] hover:border-[#0B090A] hover:text-[#0B090A]'
-                      }`}
-                    >
-                      {cat}
-                    </button>
-                  );
-                })}
-              </div>
+            {/* 2-Tab Switcher */}
+            <div className="mt-3 flex items-center gap-2 border-t border-[#F5F3F4] pt-3">
+              <button
+                type="button"
+                onClick={() => setActiveTab('products')}
+                className={`inline-flex min-h-[40px] items-center gap-2 rounded-full px-4 py-1.5 text-xs font-semibold transition ${
+                  activeTab === 'products'
+                    ? 'bg-[#0B090A] text-white'
+                    : 'bg-[#F5F3F4] text-[#6B6B6B] hover:text-[#0B090A]'
+                }`}
+              >
+                <ShoppingBag className="h-3.5 w-3.5" />
+                Products ({products.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('orders')}
+                className={`inline-flex min-h-[40px] items-center gap-2 rounded-full px-4 py-1.5 text-xs font-semibold transition ${
+                  activeTab === 'orders'
+                    ? 'bg-[#0B090A] text-white'
+                    : 'bg-[#F5F3F4] text-[#6B6B6B] hover:text-[#0B090A]'
+                }`}
+              >
+                <Package className="h-3.5 w-3.5" />
+                Orders
+                {stats.pendingOrders > 0 && (
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                      activeTab === 'orders'
+                        ? 'bg-[#BA181B] text-white'
+                        : 'bg-[#BA181B]/15 text-[#BA181B]'
+                    }`}
+                  >
+                    {stats.pendingOrders}
+                  </span>
+                )}
+              </button>
             </div>
           </div>
         </header>
 
         {/* Main Content */}
-        <div className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-8 sm:py-8">
+        <div className="mx-auto max-w-7xl space-y-5 px-4 py-5 sm:px-8 sm:py-7">
+          {/* Quick Stats Strip (2x2 on mobile, 4 cols on desktop) */}
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <div className="rounded-2xl border border-[#D3D3D3] bg-white p-4 shadow-sm">
+              <div className="flex items-center justify-between text-[#6B6B6B]">
+                <span className="text-[11px] font-semibold uppercase tracking-wider">
+                  Total Revenue
+                </span>
+                <IndianRupee className="h-4 w-4 text-emerald-600" />
+              </div>
+              <p className="mt-2 font-display text-lg font-bold text-[#0B090A] sm:text-xl">
+                ₹{stats.totalRevenue.toLocaleString('en-IN')}
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-[#D3D3D3] bg-white p-4 shadow-sm">
+              <div className="flex items-center justify-between text-[#6B6B6B]">
+                <span className="text-[11px] font-semibold uppercase tracking-wider">
+                  Pending Orders
+                </span>
+                <Clock className="h-4 w-4 text-[#BA181B]" />
+              </div>
+              <p className="mt-2 font-display text-lg font-bold text-[#0B090A] sm:text-xl">
+                {stats.pendingOrders}
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-[#D3D3D3] bg-white p-4 shadow-sm">
+              <div className="flex items-center justify-between text-[#6B6B6B]">
+                <span className="text-[11px] font-semibold uppercase tracking-wider">
+                  Total Products
+                </span>
+                <ShoppingBag className="h-4 w-4 text-[#0B090A]" />
+              </div>
+              <p className="mt-2 font-display text-lg font-bold text-[#0B090A] sm:text-xl">
+                {stats.totalProducts}
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-[#D3D3D3] bg-white p-4 shadow-sm">
+              <div className="flex items-center justify-between text-[#6B6B6B]">
+                <span className="text-[11px] font-semibold uppercase tracking-wider">
+                  Low Stock Alerts
+                </span>
+                <AlertTriangle
+                  className={`h-4 w-4 ${
+                    stats.lowStockAlerts > 0 ? 'text-amber-500' : 'text-[#6B6B6B]'
+                  }`}
+                />
+              </div>
+              <p className="mt-2 font-display text-lg font-bold text-[#0B090A] sm:text-xl">
+                {stats.lowStockAlerts}
+              </p>
+            </div>
+          </div>
+
           {errorMsg && (
             <div className="rounded-2xl border border-[#BA181B]/30 bg-[#BA181B]/10 px-4 py-3 text-xs font-medium text-[#BA181B]">
               {errorMsg}
             </div>
           )}
 
-          {/* Product List */}
-          {loading && products.length === 0 ? (
-            <div className="space-y-3">
-              {[0, 1, 2].map((i) => (
-                <div
-                  key={i}
-                  className="h-24 animate-pulse rounded-2xl border border-[#D3D3D3] bg-white p-4"
-                />
-              ))}
-            </div>
-          ) : filteredProducts.length === 0 ? (
-            <div className="rounded-3xl border border-[#D3D3D3] bg-white p-10 text-center">
-              <p className="text-sm font-semibold text-[#0B090A]">
-                {products.length === 0
-                  ? 'No tees in store_products yet.'
-                  : 'No tees match your filter.'}
-              </p>
-              <p className="mt-1 text-xs text-[#6B6B6B]">
-                {products.length === 0
-                  ? 'Tap "+ Add Tee" above to publish your first drop directly to Supabase.'
-                  : 'Try clearing your search or selecting "All" categories.'}
-              </p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 gap-3.5">
-              {filteredProducts.map((product) => {
-                const isSoldOut = product.inStock === false;
-                const isBusy = busyId === product.id;
-                const stockM = product.sizeStock?.M ?? (product.sizes.includes('M') ? 5 : 0);
-                const stockL = product.sizeStock?.L ?? (product.sizes.includes('L') ? 5 : 0);
-                const stockXL = product.sizeStock?.XL ?? (product.sizes.includes('XL') ? 5 : 0);
+          {activeTab === 'products' ? (
+            <>
+              {/* Search & Category Filter Bar */}
+              <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                <div className="relative flex-1 sm:max-w-xs">
+                  <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B6B6B]" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search tees, colorway..."
+                    className="min-h-[44px] w-full rounded-xl border border-[#D3D3D3] bg-white pl-10 pr-3.5 text-sm outline-none focus:border-[#0B090A]"
+                  />
+                </div>
 
-                return (
-                  <div
-                    key={product.id}
-                    className="flex flex-col gap-4 rounded-2xl border border-[#D3D3D3] bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:p-5"
-                  >
-                    <div className="flex items-start gap-3.5 sm:items-center">
-                      <img
-                        src={product.image}
-                        alt={product.name}
-                        className={`h-20 w-20 shrink-0 rounded-xl border border-[#D3D3D3] bg-[#F5F3F4] object-contain p-1.5 ${
-                          isSoldOut ? 'opacity-55' : ''
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(['All', ...CATEGORY_OPTIONS] as const).map((cat) => {
+                    const active = filterCat === cat;
+                    return (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => setFilterCat(cat)}
+                        className={`min-h-[36px] rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                          active
+                            ? 'border-[#0B090A] bg-[#0B090A] text-white'
+                            : 'border-[#D3D3D3] bg-white text-[#6B6B6B] hover:border-[#0B090A] hover:text-[#0B090A]'
                         }`}
-                      />
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <h3 className="text-sm font-bold text-[#0B090A] sm:text-base">
-                            {product.name}
-                          </h3>
-                          {product.isTrending && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-[#BA181B]/10 px-2.5 py-0.5 text-[10px] font-bold text-[#BA181B]">
-                              <Sparkles className="h-3 w-3" /> Trending (Hero)
+                      >
+                        {cat}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Product List */}
+              {loading && products.length === 0 ? (
+                <div className="space-y-3">
+                  {[0, 1, 2].map((i) => (
+                    <div
+                      key={i}
+                      className="h-24 animate-pulse rounded-2xl border border-[#D3D3D3] bg-white p-4"
+                    />
+                  ))}
+                </div>
+              ) : filteredProducts.length === 0 ? (
+                <div className="rounded-3xl border border-[#D3D3D3] bg-white p-10 text-center">
+                  <p className="text-sm font-semibold text-[#0B090A]">
+                    {products.length === 0
+                      ? 'No tees in store_products yet.'
+                      : 'No tees match your filter.'}
+                  </p>
+                  <p className="mt-1 text-xs text-[#6B6B6B]">
+                    {products.length === 0
+                      ? 'Tap "+ Add Tee" above to publish your first drop directly to Supabase.'
+                      : 'Try clearing your search or selecting "All" categories.'}
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-3.5">
+                  {filteredProducts.map((product) => {
+                    const isSoldOut = product.inStock === false;
+                    const isBusy = busyId === product.id;
+                    const stockM =
+                      product.sizeStock?.M ?? (product.sizes.includes('M') ? 5 : 0);
+                    const stockL =
+                      product.sizeStock?.L ?? (product.sizes.includes('L') ? 5 : 0);
+                    const stockXL =
+                      product.sizeStock?.XL ??
+                      (product.sizes.includes('XL') ? 5 : 0);
+
+                    return (
+                      <div
+                        key={product.id}
+                        className="flex flex-col gap-4 rounded-2xl border border-[#D3D3D3] bg-white p-4 shadow-sm lg:flex-row lg:items-center lg:justify-between lg:p-5"
+                      >
+                        <div className="flex items-start gap-3.5 sm:items-center">
+                          <img
+                            src={product.image}
+                            alt={product.name}
+                            className={`h-20 w-20 shrink-0 rounded-xl border border-[#D3D3D3] bg-[#F5F3F4] object-contain p-1.5 ${
+                              isSoldOut ? 'opacity-55' : ''
+                            }`}
+                          />
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <h3 className="text-sm font-bold text-[#0B090A] sm:text-base">
+                                {product.name}
+                              </h3>
+                              {product.isTrending && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-[#BA181B]/10 px-2.5 py-0.5 text-[10px] font-bold text-[#BA181B]">
+                                  <Sparkles className="h-3 w-3" /> Hero #
+                                  {product.heroOrder ?? '—'}
+                                </span>
+                              )}
+                              {product.showInLookbook && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-[#0B090A]/10 px-2.5 py-0.5 text-[10px] font-bold text-[#0B090A]">
+                                  <Eye className="h-3 w-3" /> Lookbook #
+                                  {product.lookbookOrder ?? '—'}
+                                </span>
+                              )}
+                              {isSoldOut && (
+                                <span className="rounded-full bg-[#0B090A] px-2.5 py-0.5 text-[10px] font-bold text-white">
+                                  SOLD OUT
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs text-[#6B6B6B]">
+                              ₹{product.price} • {product.category} •{' '}
+                              {product.colorway}
+                            </p>
+                            <div className="inline-flex items-center rounded-lg border border-[#D3D3D3]/80 bg-[#F5F3F4] px-2.5 py-1 text-[11px] font-semibold text-[#161A1D]">
+                              M: {stockM} • L: {stockL} • XL: {stockXL}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Touch-friendly 44px+ action controls */}
+                        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleToggleStock(product)}
+                            className={`min-h-[44px] rounded-xl border px-3 py-2 text-xs font-semibold transition disabled:opacity-50 ${
+                              isSoldOut
+                                ? 'border-[#0B090A] bg-[#0B090A] text-white'
+                                : 'border-emerald-600/30 bg-emerald-600/10 text-emerald-700 hover:bg-emerald-600/20'
+                            }`}
+                          >
+                            {isSoldOut ? 'Sold Out' : 'In Stock'}
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleToggleTrending(product)}
+                            className={`min-h-[44px] rounded-xl border px-3 py-2 text-xs font-semibold transition disabled:opacity-50 ${
+                              product.isTrending
+                                ? 'border-[#BA181B] bg-[#BA181B] text-white'
+                                : 'border-[#D3D3D3] bg-[#F5F3F4] text-[#6B6B6B] hover:border-[#0B090A] hover:text-[#0B090A]'
+                            }`}
+                          >
+                            Hero Trending
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleToggleLookbook(product)}
+                            className={`min-h-[44px] rounded-xl border px-3 py-2 text-xs font-semibold transition disabled:opacity-50 ${
+                              product.showInLookbook
+                                ? 'border-[#0B090A] bg-[#0B090A] text-white'
+                                : 'border-[#D3D3D3] bg-[#F5F3F4] text-[#6B6B6B] hover:border-[#0B090A] hover:text-[#0B090A]'
+                            }`}
+                          >
+                            Lookbook
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => openCloneForm(product)}
+                            title="Clone tee"
+                            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[#D3D3D3] bg-white px-3 py-2 text-xs font-semibold text-[#0B090A] transition hover:border-[#0B090A]"
+                          >
+                            <Copy className="h-3.5 w-3.5" /> Clone
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => openEditForm(product)}
+                            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[#D3D3D3] bg-white px-3 py-2 text-xs font-semibold text-[#0B090A] transition hover:border-[#0B090A]"
+                          >
+                            <Edit3 className="h-3.5 w-3.5" /> Edit
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleDelete(product)}
+                            aria-label={`Delete ${product.name}`}
+                            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[#D3D3D3] bg-white px-3 py-2 text-xs font-semibold text-[#6B6B6B] transition hover:border-[#BA181B] hover:text-[#BA181B] disabled:opacity-40 sm:w-11 sm:px-0"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                            <span className="sm:hidden">Delete</span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </>
+          ) : (
+            /* Orders Management Tab */
+            <div className="space-y-4">
+              {ordersLoading && orders.length === 0 ? (
+                <div className="space-y-3">
+                  {[0, 1, 2].map((i) => (
+                    <div
+                      key={i}
+                      className="h-40 animate-pulse rounded-2xl border border-[#D3D3D3] bg-white p-5"
+                    />
+                  ))}
+                </div>
+              ) : orders.length === 0 ? (
+                <div className="rounded-3xl border border-[#D3D3D3] bg-white p-10 text-center">
+                  <p className="text-sm font-semibold text-[#0B090A]">
+                    No orders found in store_orders yet.
+                  </p>
+                </div>
+              ) : (
+                orders.map((order) => {
+                  const edit = orderEdits[order.id] ?? {
+                    status: normalizeOrderStatus(
+                      order.status || order.order_status
+                    ),
+                    tracking:
+                      order.tracking_number || order.awb_tracking_id || '',
+                  };
+                  const isSaving = savingOrderId === order.id;
+
+                  return (
+                    <div
+                      key={order.id}
+                      className="rounded-2xl border border-[#D3D3D3] bg-white p-4 shadow-sm sm:p-6"
+                    >
+                      {/* Order Header */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F5F3F4] pb-3.5">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-display text-sm font-bold text-[#0B090A]">
+                              {order.order_code ||
+                                `#${order.id.slice(0, 8).toUpperCase()}`}
                             </span>
+                            <span className="rounded-full bg-emerald-600/10 px-2.5 py-0.5 text-[11px] font-semibold capitalize text-emerald-700">
+                              {order.payment_status || 'Paid'}
+                            </span>
+                            {(order.commission_amount ?? 0) > 0 && (
+                              <span className="rounded-full bg-[#BA181B]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#BA181B]">
+                                Affiliate: ₹{order.commission_amount} ({order.commission_rate ?? 0}% • {order.commission_status || 'pending'})
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-0.5 text-xs text-[#6B6B6B]">
+                            {new Date(order.created_at).toLocaleString('en-IN', {
+                              day: 'numeric',
+                              month: 'short',
+                              year: 'numeric',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </p>
+                        </div>
+
+                        <div className="text-right">
+                          <span className="font-display text-lg font-bold text-[#0B090A]">
+                            ₹{order.total_amount ?? order.total ?? 0}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Customer & Items Grid */}
+                      <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-12">
+                        {/* Customer & Address */}
+                        <div className="space-y-2 rounded-xl border border-[#D3D3D3]/60 bg-[#F5F3F4]/50 p-3.5 text-xs lg:col-span-5">
+                          <p className="font-bold text-[#0B090A]">
+                            {order.customer_name || 'Customer'}
+                          </p>
+                          {order.customer_phone && (
+                            <p className="flex items-center gap-1.5 text-[#6B6B6B]">
+                              <Phone className="h-3.5 w-3.5 text-[#BA181B]" />
+                              +91 {order.customer_phone}
+                            </p>
                           )}
-                          {isSoldOut && (
-                            <span className="rounded-full bg-[#0B090A] px-2.5 py-0.5 text-[10px] font-bold text-white">
-                              SOLD OUT
-                            </span>
+                          {order.shipping_address && (
+                            <p className="flex items-start gap-1.5 leading-relaxed text-[#6B6B6B]">
+                              <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#BA181B]" />
+                              <span>
+                                {order.shipping_address}
+                                {order.city ? `, ${order.city}` : ''}
+                                {order.state ? `, ${order.state}` : ''}
+                                {order.pincode ? ` - ${order.pincode}` : ''}
+                              </span>
+                            </p>
                           )}
                         </div>
-                        <p className="text-xs text-[#6B6B6B]">
-                          ₹{product.price} • {product.category} •{' '}
-                          {product.colorway}
-                        </p>
-                        <div className="inline-flex items-center rounded-lg border border-[#D3D3D3]/80 bg-[#F5F3F4] px-2.5 py-1 text-[11px] font-semibold text-[#161A1D]">
-                          M: {stockM} • L: {stockL} • XL: {stockXL}
+
+                        {/* Ordered Items */}
+                        <div className="space-y-2 rounded-xl border border-[#D3D3D3]/60 bg-[#F5F3F4]/50 p-3.5 text-xs lg:col-span-7">
+                          <p className="font-bold uppercase tracking-wider text-[#6B6B6B]">
+                            Items Ordered
+                          </p>
+                          <div className="space-y-1.5">
+                            {(order.items || []).map((item, idx) => (
+                              <div
+                                key={`${item.name}-${idx}`}
+                                className="flex items-center justify-between gap-2 border-b border-black/5 pb-1.5 last:border-b-0 last:pb-0"
+                              >
+                                <span className="font-semibold text-[#0B090A]">
+                                  {item.productId ? (
+                                    <a
+                                      href={`/?product=${encodeURIComponent(item.productId)}`}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-1 text-[#0B090A] underline-offset-2 hover:text-[#BA181B] hover:underline"
+                                    >
+                                      {item.name}
+                                      <ExternalLink className="h-3 w-3 shrink-0 text-[#BA181B]" />
+                                    </a>
+                                  ) : (
+                                    item.name
+                                  )}{' '}
+                                  <span className="font-normal text-[#6B6B6B]">
+                                    (Size {item.size} × {item.quantity})
+                                  </span>
+                                </span>
+                                <span className="font-bold text-[#0B090A]">
+                                  ₹{item.price * item.quantity}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Fulfillment Controls: Status Pills + Tracking Input */}
+                      <div className="mt-4 flex flex-col gap-3 border-t border-[#F5F3F4] pt-4 lg:flex-row lg:items-center lg:justify-between">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {ORDER_STATUSES.map((st) => {
+                            const active = edit.status === st;
+                            return (
+                              <button
+                                key={st}
+                                type="button"
+                                onClick={() =>
+                                  setOrderEdits((prev) => ({
+                                    ...prev,
+                                    [order.id]: { ...edit, status: st },
+                                  }))
+                                }
+                                className={`min-h-[38px] rounded-full border px-3.5 py-1 text-xs font-semibold transition ${
+                                  active
+                                    ? 'border-[#0B090A] bg-[#0B090A] text-white'
+                                    : 'border-[#D3D3D3] bg-white text-[#6B6B6B] hover:border-[#0B090A] hover:text-[#0B090A]'
+                                }`}
+                              >
+                                {st}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                          <div className="relative flex-1 sm:w-60">
+                            <Truck className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B6B6B]" />
+                            <input
+                              type="text"
+                              value={edit.tracking}
+                              onChange={(e) =>
+                                setOrderEdits((prev) => ({
+                                  ...prev,
+                                  [order.id]: {
+                                    ...edit,
+                                    tracking: e.target.value,
+                                  },
+                                }))
+                              }
+                              placeholder="Tracking / AWB number"
+                              className="min-h-[44px] w-full rounded-xl border border-[#D3D3D3] bg-[#F5F3F4]/60 pl-9 pr-3 text-xs font-medium text-[#0B090A] outline-none focus:border-[#0B090A]"
+                            />
+                          </div>
+
+                          <button
+                            type="button"
+                            disabled={isSaving}
+                            onClick={() => void handleSaveOrderUpdate(order)}
+                            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#BA181B] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#A4161A] disabled:opacity-50"
+                          >
+                            {isSaving && (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            )}
+                            Save Update
+                          </button>
                         </div>
                       </div>
                     </div>
-
-                    {/* Touch-friendly 44px+ action controls */}
-                    <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => void handleToggleStock(product)}
-                        className={`min-h-[44px] rounded-xl border px-3.5 py-2 text-xs font-semibold transition disabled:opacity-50 ${
-                          isSoldOut
-                            ? 'border-[#0B090A] bg-[#0B090A] text-white'
-                            : 'border-emerald-600/30 bg-emerald-600/10 text-emerald-700 hover:bg-emerald-600/20'
-                        }`}
-                      >
-                        {isSoldOut ? 'Sold Out' : 'In Stock'}
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => void handleToggleTrending(product)}
-                        className={`min-h-[44px] rounded-xl border px-3.5 py-2 text-xs font-semibold transition disabled:opacity-50 ${
-                          product.isTrending
-                            ? 'border-[#BA181B] bg-[#BA181B] text-white'
-                            : 'border-[#D3D3D3] bg-[#F5F3F4] text-[#6B6B6B] hover:border-[#0B090A] hover:text-[#0B090A]'
-                        }`}
-                      >
-                        Hero Trending
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => openEditForm(product)}
-                        className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[#D3D3D3] bg-white px-3.5 py-2 text-xs font-semibold text-[#0B090A] transition hover:border-[#0B090A]"
-                      >
-                        <Edit3 className="h-3.5 w-3.5" /> Edit
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => void handleDelete(product)}
-                        aria-label={`Delete ${product.name}`}
-                        className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[#D3D3D3] bg-white px-3.5 py-2 text-xs font-semibold text-[#6B6B6B] transition hover:border-[#BA181B] hover:text-[#BA181B] disabled:opacity-40 sm:w-11 sm:px-0"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                        <span className="sm:hidden">Delete</span>
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
+                  );
+                })
+              )}
             </div>
           )}
         </div>
 
-        {/* Slide-Up Sheet / Modal for Add & Edit Form */}
+        {/* Slide-Up Sheet / Modal for Add, Edit & Clone Form */}
         <AnimatePresence>
           {showForm && (
             <motion.div
@@ -873,7 +1468,7 @@ export function AdminPanel({ isOpen, onClose }: AdminPanelProps) {
                       2. Pricing & Category
                     </h3>
 
-                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                       <div>
                         <label className="mb-1.5 block text-xs font-semibold text-[#0B090A]">
                           Price (₹) *
@@ -906,20 +1501,39 @@ export function AdminPanel({ isOpen, onClose }: AdminPanelProps) {
                       </div>
 
                       <CustomDropdown
-                        label="Category"
-                        value={form.category}
-                        options={CATEGORY_OPTIONS}
-                        onChange={(val) =>
-                          setForm({ ...form, category: val })
-                        }
-                      />
-
-                      <CustomDropdown
                         label="Badge"
                         value={form.badge as (typeof BADGE_OPTIONS)[number]}
                         options={BADGE_OPTIONS}
                         onChange={(val) => setForm({ ...form, badge: val })}
                       />
+                    </div>
+
+                    {/* Quick-Tap Category Pills */}
+                    <div>
+                      <label className="mb-2 block text-xs font-semibold text-[#0B090A]">
+                        Category
+                      </label>
+                      <div className="flex flex-wrap gap-2">
+                        {CATEGORY_OPTIONS.map((cat) => {
+                          const active = form.category === cat;
+                          return (
+                            <button
+                              key={cat}
+                              type="button"
+                              onClick={() =>
+                                setForm({ ...form, category: cat })
+                              }
+                              className={`min-h-[42px] rounded-full border px-4 py-2 text-xs font-semibold transition ${
+                                active
+                                  ? 'border-[#0B090A] bg-[#0B090A] text-white shadow-sm'
+                                  : 'border-[#D3D3D3] bg-[#F5F3F4]/60 text-[#0B090A] hover:border-[#0B090A]'
+                              }`}
+                            >
+                              {cat}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
                   </div>
 
@@ -1006,7 +1620,7 @@ export function AdminPanel({ isOpen, onClose }: AdminPanelProps) {
                       4. Hero & Visibility
                     </h3>
 
-                    <div className="flex flex-wrap items-center gap-4">
+                    <div className="flex flex-wrap items-center gap-3">
                       <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-xl border border-[#D3D3D3] bg-[#F5F3F4]/60 px-4 py-2 text-xs font-semibold text-[#0B090A]">
                         <input
                           type="checkbox"
@@ -1030,7 +1644,92 @@ export function AdminPanel({ isOpen, onClose }: AdminPanelProps) {
                         />
                         Trending in Hero
                       </label>
+
+                      <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-xl border border-[#D3D3D3] bg-[#F5F3F4]/60 px-4 py-2 text-xs font-semibold text-[#0B090A]">
+                        <input
+                          type="checkbox"
+                          checked={form.showInLookbook}
+                          onChange={(e) =>
+                            setForm({
+                              ...form,
+                              showInLookbook: e.target.checked,
+                            })
+                          }
+                          className="h-4 w-4 accent-[#BA181B]"
+                        />
+                        Show in Shop the Look
+                      </label>
                     </div>
+
+                    {/* Hero Slot (1-5) */}
+                    {form.isTrending && (
+                      <div className="rounded-xl border border-[#BA181B]/25 bg-[#BA181B]/5 p-3.5">
+                        <div className="mb-2 flex items-center justify-between">
+                          <span className="text-xs font-bold text-[#0B090A]">
+                            Hero Slot (1–5)
+                          </span>
+                          <span className="text-[11px] font-semibold text-[#BA181B]">
+                            {heroSlotsUsed} / 5 Hero Slots Used
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          {SLOT_NUMBERS.map((slot) => {
+                            const active = form.heroOrder === slot;
+                            return (
+                              <button
+                                key={slot}
+                                type="button"
+                                onClick={() =>
+                                  setForm({ ...form, heroOrder: slot })
+                                }
+                                className={`h-10 w-10 rounded-full border text-xs font-bold transition ${
+                                  active
+                                    ? 'border-[#BA181B] bg-[#BA181B] text-white'
+                                    : 'border-[#D3D3D3] bg-white text-[#0B090A] hover:border-[#0B090A]'
+                                }`}
+                              >
+                                {slot}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Lookbook Slot (1-5) */}
+                    {form.showInLookbook && (
+                      <div className="rounded-xl border border-[#0B090A]/20 bg-[#F5F3F4] p-3.5">
+                        <div className="mb-2 flex items-center justify-between">
+                          <span className="text-xs font-bold text-[#0B090A]">
+                            Lookbook Slot (1–5)
+                          </span>
+                          <span className="text-[11px] font-semibold text-[#0B090A]">
+                            {lookbookSlotsUsed} / 5 Lookbook Slots Used
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          {SLOT_NUMBERS.map((slot) => {
+                            const active = form.lookbookOrder === slot;
+                            return (
+                              <button
+                                key={slot}
+                                type="button"
+                                onClick={() =>
+                                  setForm({ ...form, lookbookOrder: slot })
+                                }
+                                className={`h-10 w-10 rounded-full border text-xs font-bold transition ${
+                                  active
+                                    ? 'border-[#0B090A] bg-[#0B090A] text-white'
+                                    : 'border-[#D3D3D3] bg-white text-[#0B090A] hover:border-[#0B090A]'
+                                }`}
+                              >
+                                {slot}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
 
                     <div>
                       <p className="mb-2 text-xs font-semibold text-[#0B090A]">

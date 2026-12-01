@@ -9,8 +9,10 @@ interface ShopTheLookProps {
 
 export function ShopTheLook({ onQuickView }: ShopTheLookProps) {
   const { products, loading } = useProducts();
-  const trending = products.filter((p) => p.isTrending).slice(0, 5);
-  const lookProducts = trending.length > 0 ? trending : products.slice(0, 5);
+  const lookProducts = products
+    .filter((p) => p.showInLookbook === true)
+    .sort((a, b) => (a.lookbookOrder ?? 99) - (b.lookbookOrder ?? 99))
+    .slice(0, 5);
   const [activeIdx, setActiveIdx] = useState(0);
   const hoverTimeoutRef = useRef<number | null>(null);
 

@@ -1,6 +1,17 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import type { Variants } from 'framer-motion';
-import { CheckCircle2, Heart, Layers, Minus, Plus, Ruler, ShoppingBag, X } from 'lucide-react';
+import {
+  Check,
+  CheckCircle2,
+  Heart,
+  Layers,
+  Minus,
+  Plus,
+  Ruler,
+  Share2,
+  ShoppingBag,
+  X,
+} from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { SIZE_GUIDE } from '../data/products';
@@ -40,12 +51,13 @@ export function ProductModal({
   onClose,
   onAddToCart,
 }: ProductModalProps) {
-  const { wishlist, toggleWishlist } = useAuth();
+  const { user, commissionRate, wishlist, toggleWishlist } = useAuth();
   const [selectedSize, setSelectedSize] = useState<TeeSize>('L');
   const [quantity, setQuantity] = useState<number>(1);
   const [addedToCart, setAddedToCart] = useState(false);
   const [activeImageIdx, setActiveImageIdx] = useState<number>(0);
   const [heartPop, setHeartPop] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     if (!product) return;
@@ -68,6 +80,45 @@ export function ProductModal({
     : false;
   const isOutOfStock =
     !product || product.inStock === false || !anySizeInStock;
+
+  const handleShare = async () => {
+    if (!product) return;
+    const shareUrl =
+      user && commissionRate > 0
+        ? `${window.location.origin}/?product=${product.id}&ref=${user.id}`
+        : `${window.location.origin}/?product=${product.id}`;
+
+    const toastMsg =
+      user && commissionRate > 0
+        ? `Affiliate link copied! Earn ₹${Math.round(
+            (product.price * commissionRate) / 100
+          )} (${commissionRate}%) on delivery`
+        : 'Product link copied!';
+
+    try {
+      if (navigator.share) {
+        await navigator.share({
+          title: product.name,
+          text: `Check out ${product.name} on Prime Store`,
+          url: shareUrl,
+        });
+        return;
+      }
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') return;
+    }
+
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+      window.dispatchEvent(
+        new CustomEvent('prime-wishlist-toast', { detail: toastMsg })
+      );
+    } catch {
+      // Ignore clipboard errors
+    }
+  };
 
   const handleWishlist = () => {
     if (!product) return;
@@ -121,6 +172,34 @@ export function ProductModal({
             className="relative max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-3xl border border-[#D3D3D3] bg-[#FFFFFF] shadow-2xl"
           >
             <div className="absolute right-4 top-4 z-20 flex items-center gap-2">
+              {commissionRate > 0 && (
+                <motion.button
+                  type="button"
+                  onClick={handleShare}
+                  whileHover={{ scale: 1.02 }}
+                  whileTap={{ scale: 0.95 }}
+                  className="hidden items-center gap-1.5 rounded-full border border-[#BA181B]/25 bg-[#BA181B]/10 px-3 py-1.5 text-[11px] font-semibold text-[#BA181B] transition hover:bg-[#BA181B]/15 sm:inline-flex"
+                >
+                  <Share2 className="h-3 w-3" />
+                  Share & Earn ₹{Math.round((product.price * commissionRate) / 100)} ({commissionRate}%)
+                </motion.button>
+              )}
+
+              <motion.button
+                type="button"
+                onClick={handleShare}
+                whileHover={{ scale: 1.04 }}
+                whileTap={{ scale: 0.94 }}
+                aria-label={`Share ${product.name}`}
+                className="flex h-9 w-9 items-center justify-center rounded-full border border-[#D3D3D3] bg-[#F5F3F4] text-[#6B6B6B] transition-colors hover:border-[#0B090A] hover:text-[#0B090A]"
+              >
+                {copied ? (
+                  <Check className="h-4 w-4 text-emerald-600" />
+                ) : (
+                  <Share2 className="h-4 w-4" />
+                )}
+              </motion.button>
+
               <motion.button
                 type="button"
                 onClick={handleWishlist}

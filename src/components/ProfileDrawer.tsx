@@ -56,6 +56,7 @@ interface DetailedOrder {
   pincode?: string;
   courier_name?: string | null;
   awb_tracking_id?: string | null;
+  tracking_number?: string | null;
   items?: OrderItem[];
 }
 
@@ -68,6 +69,7 @@ const TRACK_STEPS = [
 
 function getStepIndex(status?: string): number {
   const normalized = (status || 'placed').toLowerCase();
+  if (normalized === 'confirmed' || normalized === 'placed') return 0;
   const idx = TRACK_STEPS.findIndex((s) => s.key === normalized);
   return idx === -1 ? 0 : idx;
 }
@@ -87,7 +89,15 @@ export function ProfileDrawer({
   onOpenAffiliate,
   onOpenAdmin,
 }: ProfileDrawerProps) {
-  const { user, wishlist, pastOrders, toggleWishlist, signOut } = useAuth();
+  const {
+    user,
+    wishlist,
+    pastOrders,
+    affiliateTier,
+    commissionRate,
+    toggleWishlist,
+    signOut,
+  } = useAuth();
   const { products } = useProducts();
   const [activeTab, setActiveTab] = useState<Tab>('profile');
   const [selectedOrder, setSelectedOrder] = useState<DetailedOrder | null>(null);
@@ -467,6 +477,13 @@ export function ProfileDrawer({
                         +91 {user.user_metadata.phone}
                       </p>
                     )}
+                    {commissionRate > 0 && (
+                      <div className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-[#BA181B]/25 bg-[#BA181B]/10 px-3 py-1 text-[11px] font-semibold text-[#BA181B]">
+                        <span>
+                          {affiliateTier} • {commissionRate}% Store Commission
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                   {/* Affiliate card */}
@@ -594,7 +611,7 @@ export function ProfileDrawer({
                         <div className="mt-5 grid grid-cols-4 gap-1">
                           {TRACK_STEPS.map((step, idx) => {
                             const activeStep = getStepIndex(
-                              selectedOrder.order_status || selectedOrder.status
+                              selectedOrder.status || selectedOrder.order_status
                             );
                             const isCompleted = idx <= activeStep;
                             return (
@@ -708,30 +725,35 @@ export function ProfileDrawer({
                             <Truck className="h-3.5 w-3.5 text-[#BA181B]" />
                             Shipment Status
                           </p>
-                          {selectedOrder.awb_tracking_id ? (
-                            <div className="mt-2 space-y-2">
-                              <p className="text-[#0B090A]">
-                                {selectedOrder.courier_name || 'Courier'} • AWB:{' '}
-                                <span className="font-mono font-semibold">
-                                  {selectedOrder.awb_tracking_id}
-                                </span>
+                          {(() => {
+                            const trackingId =
+                              selectedOrder.tracking_number ||
+                              selectedOrder.awb_tracking_id;
+                            return trackingId ? (
+                              <div className="mt-2 space-y-2">
+                                <p className="text-[#0B090A]">
+                                  {selectedOrder.courier_name || 'Courier'} • Tracking / AWB:{' '}
+                                  <span className="font-mono font-semibold">
+                                    {trackingId}
+                                  </span>
+                                </p>
+                                <a
+                                  href={`https://ekartlogistics.com/shipmenttrack/${trackingId}`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-black/15 py-2 font-semibold text-[#0B090A] hover:bg-black/5"
+                                >
+                                  Track Live on Ekart{' '}
+                                  <ExternalLink className="h-3.5 w-3.5" />
+                                </a>
+                              </div>
+                            ) : (
+                              <p className="mt-1 text-black/60">
+                                Your order is being packed. Live courier details
+                                will appear here once dispatched.
                               </p>
-                              <a
-                                href={`https://ekartlogistics.com/shipmenttrack/${selectedOrder.awb_tracking_id}`}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-black/15 py-2 font-semibold text-[#0B090A] hover:bg-black/5"
-                              >
-                                Track Live on Ekart{' '}
-                                <ExternalLink className="h-3.5 w-3.5" />
-                              </a>
-                            </div>
-                          ) : (
-                            <p className="mt-1 text-black/60">
-                              Your order is being packed. Live courier details
-                              will appear here once dispatched.
-                            </p>
-                          )}
+                            );
+                          })()}
                         </div>
                       </div>
                     </div>
@@ -748,7 +770,7 @@ export function ProfileDrawer({
                           const extraCount = (order.items?.length ?? 1) - 1;
                           const thumb = getProductImage(products, firstItem);
                           const statusLabel =
-                            order.order_status || order.status || 'Placed';
+                            order.status || order.order_status || 'Placed';
 
                           return (
                             <button

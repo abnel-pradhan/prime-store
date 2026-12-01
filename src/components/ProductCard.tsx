@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { Heart, ShoppingBag, Star } from 'lucide-react';
+import { Check, Heart, Share2, ShoppingBag, Star } from 'lucide-react';
 import { useState } from 'react';
+import { useAuth } from '../context/AuthContext';
 import type { Product } from '../types/store';
 
 interface ProductCardProps {
@@ -20,9 +21,50 @@ export function ProductCard({
   onQuickView,
   onAddToCart,
 }: ProductCardProps) {
+  const { user, commissionRate } = useAuth();
   const [isHovered, setIsHovered] = useState(false);
   const [heartPop, setHeartPop] = useState(false);
   const [addedToCart, setAddedToCart] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const handleShare = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const shareUrl =
+      user && commissionRate > 0
+        ? `${window.location.origin}/?product=${product.id}&ref=${user.id}`
+        : `${window.location.origin}/?product=${product.id}`;
+
+    const toastMsg =
+      user && commissionRate > 0
+        ? `Affiliate link copied! Earn ₹${Math.round(
+            (product.price * commissionRate) / 100
+          )} (${commissionRate}%) on delivery`
+        : 'Product link copied!';
+
+    try {
+      if (navigator.share) {
+        await navigator.share({
+          title: product.name,
+          text: `Check out ${product.name} on Prime Store`,
+          url: shareUrl,
+        });
+        return;
+      }
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') return;
+    }
+
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+      window.dispatchEvent(
+        new CustomEvent('prime-wishlist-toast', { detail: toastMsg })
+      );
+    } catch {
+      // Ignore clipboard errors
+    }
+  };
 
   const allSizesZero =
     product.sizeStock != null &&
@@ -74,9 +116,25 @@ export function ProductCard({
           </span>
         )}
 
-        <motion.button
-          type="button"
-          onClick={handleWishlist}
+        <div className="flex items-center gap-1">
+          <motion.button
+            type="button"
+            onClick={handleShare}
+            whileHover={{ scale: 1.05 }}
+            whileTap={{ scale: 0.92 }}
+            aria-label={`Share ${product.name}`}
+            className="flex h-8 w-8 items-center justify-center rounded-full text-[#6B6B6B] transition-colors hover:bg-[#F5F3F4] hover:text-[#0B090A]"
+          >
+            {copied ? (
+              <Check className="h-4 w-4 text-emerald-600" />
+            ) : (
+              <Share2 className="h-4 w-4" />
+            )}
+          </motion.button>
+
+          <motion.button
+            type="button"
+            onClick={handleWishlist}
           animate={
             heartPop ? { scale: [1, 1.4, 0.9, 1.1, 1] } : { scale: 1 }
           }
@@ -109,6 +167,7 @@ export function ProductCard({
             }`}
           />
         </motion.button>
+        </div>
       </div>
 
       {/* Image Area: Back view by default, crossfade + zoom to Front View on hover */}

@@ -37,6 +37,9 @@ export interface Product {
   modelImage?: string;
   gallery: string[];
   isTrending?: boolean;
+  showInLookbook?: boolean;
+  heroOrder?: number;
+  lookbookOrder?: number;
   inStock?: boolean;
   sizeStock?: Record<TeeSize, number>;
   heroBg?: string;

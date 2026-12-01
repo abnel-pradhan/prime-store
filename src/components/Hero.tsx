@@ -20,8 +20,10 @@ function getSizeStockCount(product: Product, size: TeeSize): number {
 
 export function Hero({ onAddToCart, onQuickViewProduct }: HeroProps) {
   const { products, loading } = useProducts();
-  const trendingList = products.filter((p) => p.isTrending).slice(0, 5);
-  const trendingDrops = trendingList.length > 0 ? trendingList : products.slice(0, 5);
+  const trendingDrops = products
+    .filter((p) => p.isTrending)
+    .sort((a, b) => (a.heroOrder ?? 99) - (b.heroOrder ?? 99))
+    .slice(0, 5);
   const [activeIndex, setActiveIndex] = useState<number>(0);
   const [selectedSize, setSelectedSize] = useState<TeeSize>('L');
   const [addedToCart, setAddedToCart] = useState(false);

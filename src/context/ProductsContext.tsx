@@ -33,6 +33,9 @@ export interface DbStoreProductRow {
   model_image?: string | null;
   gallery?: string[] | null;
   is_trending?: boolean | null;
+  show_in_lookbook?: boolean | null;
+  hero_order?: number | null;
+  lookbook_order?: number | null;
   in_stock?: boolean | null;
   size_stock?: Record<TeeSize, number> | null;
   sizes?: TeeSize[] | null;
@@ -114,6 +117,10 @@ export function mapDbRowToProduct(row: DbStoreProductRow, index: number): Produc
     modelImage: row.model_image || undefined,
     gallery,
     isTrending: Boolean(row.is_trending),
+    showInLookbook: Boolean(row.show_in_lookbook),
+    heroOrder: row.hero_order != null ? Number(row.hero_order) : undefined,
+    lookbookOrder:
+      row.lookbook_order != null ? Number(row.lookbook_order) : 99,
     inStock: row.in_stock !== false,
     sizeStock,
     sizes: derivedSizes.length > 0 ? derivedSizes : ['M', 'L', 'XL'],

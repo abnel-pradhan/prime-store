@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { CheckCircle2 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ADMIN_EMAIL, AdminPanel } from './components/AdminPanel';
 import { AffiliateModal } from './components/AffiliateModal';
 import { BrandMarquee } from './components/BrandMarquee';
@@ -16,7 +16,7 @@ import { ProfileDrawer } from './components/ProfileDrawer';
 import { ShopTheLook } from './components/ShopTheLook';
 import { TrackOrderModal } from './components/TrackOrderModal';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import { ProductsProvider } from './context/ProductsContext';
+import { ProductsProvider, useProducts } from './context/ProductsContext';
 import { useReferral } from './hooks/useReferral';
 import { supabase } from './lib/supabaseClient';
 import type { CartItem, OrderRecord, Product, TeeSize } from './types/store';
@@ -35,7 +35,9 @@ function readStoredJson<T>(key: string, fallback: T): T {
 
 function AppContent() {
   const { user } = useAuth();
+  const { products } = useProducts();
   const { referralCode, justCaptured } = useReferral();
+  const deepLinkHandledRef = useRef(false);
 
   const [cart, setCart] = useState<CartItem[]>(() =>
     readStoredJson<CartItem[]>(CART_STORAGE_KEY, [])
@@ -55,6 +57,43 @@ function AppContent() {
   const [trackOrderId, setTrackOrderId] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [wishlistToast, setWishlistToast] = useState<string | null>(null);
+
+  // Capture ?ref=<uuid> into np_store_ref with 7-day expiry
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const rawRef = params.get('ref')?.trim();
+      if (rawRef) {
+        localStorage.setItem(
+          'np_store_ref',
+          JSON.stringify({
+            refId: rawRef,
+            expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000,
+          })
+        );
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  // Deep-link ?product=<id> -> auto-open ProductModal once products are loaded
+  useEffect(() => {
+    if (deepLinkHandledRef.current || products.length === 0) return;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const productId = params.get('product')?.trim();
+      if (productId) {
+        const match = products.find((p) => p.id === productId);
+        if (match) {
+          setActiveProduct(match);
+        }
+      }
+      deepLinkHandledRef.current = true;
+    } catch {
+      deepLinkHandledRef.current = true;
+    }
+  }, [products]);
 
   // Support opening Admin Panel via #admin hash when signed in as admin
   useEffect(() => {
