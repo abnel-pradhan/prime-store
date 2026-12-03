@@ -86,7 +86,7 @@ export function ProfileDrawer({
   isOpen,
   onClose,
   onAddToCart,
-  onOpenAffiliate,
+  onOpenAffiliate: _onOpenAffiliate,
   onOpenAdmin,
 }: ProfileDrawerProps) {
   const {
@@ -495,23 +495,42 @@ export function ProfileDrawer({
                     )}
                   </div>
 
-                  {/* Affiliate card */}
-                  <button
-                    type="button"
-                    onClick={onOpenAffiliate}
-                    className="flex w-full items-center gap-3 rounded-xl border border-[#BA181B]/20 bg-[#BA181B]/5 p-4 text-left transition hover:border-[#BA181B]/40 hover:bg-[#BA181B]/10"
-                  >
-                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#BA181B]/15">
-                      <Percent className="h-4 w-4 text-[#BA181B]" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-xs font-bold text-[#BA181B]">Earn 10%</p>
-                      <p className="text-sm font-semibold text-[#0B090A] truncate">
-                        Join Prime Affiliates
-                      </p>
-                    </div>
-                    <ChevronRight className="h-4 w-4 shrink-0 text-[#BA181B]" />
-                  </button>
+                  {/* Affiliate promo card — dynamic by approved NewarPrime tier */}
+                  {!(
+                    partnerStatus === 'approved' &&
+                    affiliateTier === 'Pro Partner'
+                  ) && (
+                    <a
+                      href={
+                        partnerStatus === 'approved' &&
+                        affiliateTier === 'Starter Partner'
+                          ? 'https://newarprime.in/register?plan=pro'
+                          : 'https://newarprime.in/#pricing'
+                      }
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex w-full items-center gap-3 rounded-xl border border-[#BA181B]/20 bg-[#BA181B]/5 p-4 text-left transition hover:border-[#BA181B]/40 hover:bg-[#BA181B]/10"
+                    >
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#BA181B]/15">
+                        <Percent className="h-4 w-4 text-[#BA181B]" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-bold text-[#BA181B]">
+                          {partnerStatus === 'approved' &&
+                          affiliateTier === 'Starter Partner'
+                            ? 'Upgrade to Pro'
+                            : 'Earn up to 10%'}
+                        </p>
+                        <p className="truncate text-sm font-semibold text-[#0B090A]">
+                          {partnerStatus === 'approved' &&
+                          affiliateTier === 'Starter Partner'
+                            ? 'Get up to 10% Commission'
+                            : 'Join Prime Affiliates'}
+                        </p>
+                      </div>
+                      <ChevronRight className="h-4 w-4 shrink-0 text-[#BA181B]" />
+                    </a>
+                  )}
 
                   {/* Admin Panel Button — strictly for abnelpradhan7@gmail.com */}
                   {user.email === ADMIN_EMAIL && onOpenAdmin && (
