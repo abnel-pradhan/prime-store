@@ -52,3 +52,18 @@
 .marquee-wrapper:hover .animate-prime-marquee {
   animation-play-state: paused;
 }
+
+@keyframes hero-tee-float {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-12px);
+  }
+}
+
+.animate-hero-float {
+  animation: hero-tee-float 3.8s ease-in-out infinite;
+  will-change: transform;
+}

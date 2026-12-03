@@ -1,4 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useProducts } from '../context/ProductsContext';
 import type { Product } from '../types/store';
@@ -12,7 +13,7 @@ export function ShopTheLook({ onQuickView }: ShopTheLookProps) {
   const lookProducts = products
     .filter((p) => p.showInLookbook === true)
     .sort((a, b) => (a.lookbookOrder ?? 99) - (b.lookbookOrder ?? 99))
-    .slice(0, 5);
+    .slice(0, 10);
   const [activeIdx, setActiveIdx] = useState(0);
   const hoverTimeoutRef = useRef<number | null>(null);
 
@@ -101,11 +102,39 @@ export function ShopTheLook({ onQuickView }: ShopTheLookProps) {
           </p>
         </motion.div>
 
-        {/* Horizontal card strip with swipe support */}
-        <motion.div
-          onPanEnd={handlePanEnd}
-          className="relative flex h-[380px] touch-pan-y items-center justify-center gap-4 sm:h-[460px] sm:gap-6"
-        >
+        {/* Horizontal card strip with swipe support & arrow controls */}
+        <div className="relative">
+          {lookProducts.length > 1 && (
+            <>
+              <button
+                type="button"
+                onClick={() => setActiveIdx((prev) => Math.max(0, prev - 1))}
+                disabled={activeIdx === 0}
+                aria-label="Previous look"
+                className="absolute left-0 top-1/2 z-30 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-[#D3D3D3] bg-white/90 text-[#0B090A] shadow-md backdrop-blur-sm transition hover:border-[#BA181B] hover:text-[#BA181B] disabled:opacity-30 sm:left-2"
+              >
+                <ChevronLeft className="h-5 w-5" />
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setActiveIdx((prev) =>
+                    Math.min(lookProducts.length - 1, prev + 1)
+                  )
+                }
+                disabled={activeIdx === lookProducts.length - 1}
+                aria-label="Next look"
+                className="absolute right-0 top-1/2 z-30 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-[#D3D3D3] bg-white/90 text-[#0B090A] shadow-md backdrop-blur-sm transition hover:border-[#BA181B] hover:text-[#BA181B] disabled:opacity-30 sm:right-2"
+              >
+                <ChevronRight className="h-5 w-5" />
+              </button>
+            </>
+          )}
+
+          <motion.div
+            onPanEnd={handlePanEnd}
+            className="relative flex h-[380px] touch-pan-y items-center justify-center gap-4 sm:h-[460px] sm:gap-6"
+          >
           {lookProducts.map((product, idx) => {
             const isActive = idx === activeIdx;
             const diff = idx - activeIdx;
@@ -174,10 +203,11 @@ export function ShopTheLook({ onQuickView }: ShopTheLookProps) {
               </motion.div>
             );
           })}
-        </motion.div>
+          </motion.div>
+        </div>
 
         {/* Dot indicators */}
-        <div className="mt-8 flex items-center justify-center gap-2">
+        <div className="mt-8 flex flex-wrap items-center justify-center gap-2 px-4">
           {lookProducts.map((p, idx) => (
             <button
               key={p.id}

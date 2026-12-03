@@ -22,7 +22,11 @@ export function Hero({ onAddToCart, onQuickViewProduct }: HeroProps) {
   const { products, loading } = useProducts();
   const trendingDrops = products
     .filter((p) => p.isTrending)
-    .sort((a, b) => (a.heroOrder ?? 99) - (b.heroOrder ?? 99))
+    .sort((a, b) => {
+      const orderA = a.heroOrder && a.heroOrder > 0 ? a.heroOrder : 99;
+      const orderB = b.heroOrder && b.heroOrder > 0 ? b.heroOrder : 99;
+      return orderA - orderB;
+    })
     .slice(0, 5);
   const [activeIndex, setActiveIndex] = useState<number>(0);
   const [selectedSize, setSelectedSize] = useState<TeeSize>('L');
@@ -262,24 +266,20 @@ export function Hero({ onAddToCart, onQuickViewProduct }: HeroProps) {
                   }}
                   className="absolute flex items-center justify-center"
                 >
-                  <motion.button
+                  <button
                     type="button"
                     onClick={() => onQuickViewProduct(activeProduct)}
                     aria-label={`View details for ${activeProduct.name}`}
-                    animate={{ y: [-6, 6, -6] }}
-                    transition={{
-                      duration: 4.8,
-                      repeat: Infinity,
-                      ease: 'easeInOut',
-                    }}
                     className="cursor-pointer select-none focus:outline-none"
                   >
-                    <img
-                      src={activeProduct.image}
-                      alt={activeProduct.name}
-                      className="h-[240px] w-auto object-contain drop-shadow-[0_26px_42px_rgba(0,0,0,0.65)] sm:h-[320px] lg:h-[380px]"
-                    />
-                  </motion.button>
+                    <div className="animate-hero-float">
+                      <img
+                        src={activeProduct.image}
+                        alt={activeProduct.name}
+                        className="h-[240px] w-auto object-contain drop-shadow-[0_26px_42px_rgba(0,0,0,0.65)] sm:h-[320px] lg:h-[380px]"
+                      />
+                    </div>
+                  </button>
                 </motion.div>
               </AnimatePresence>
             </div>
@@ -382,8 +382,10 @@ export function Hero({ onAddToCart, onQuickViewProduct }: HeroProps) {
 
           <div className="flex items-center justify-between gap-4 sm:justify-end">
             <span className="font-display text-sm font-semibold tracking-tight text-white/90">
-              {activeProduct.slideNumber}{' '}
-              <span className="text-white/45">/ 0{totalSlides}</span>
+              {String(safeIndex + 1).padStart(2, '0')}{' '}
+              <span className="text-white/45">
+                / {String(totalSlides).padStart(2, '0')}
+              </span>
             </span>
 
             <div className="flex items-center gap-2.5">

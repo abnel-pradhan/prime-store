@@ -85,6 +85,42 @@ const HERO_PRESETS: HeroPreset[] = [
     gradient: 'radial-gradient(circle at 50% 50%, #334155 0%, #0B090A 75%)',
     accent: '#334155',
   },
+  {
+    name: 'Warm Espresso',
+    swatch: '#6B4423',
+    gradient: 'radial-gradient(circle at 50% 50%, #6B4423 0%, #1C110A 75%)',
+    accent: '#6B4423',
+  },
+  {
+    name: 'Champagne Sand',
+    swatch: '#9C8362',
+    gradient: 'radial-gradient(circle at 50% 50%, #9C8362 0%, #261F17 75%)',
+    accent: '#9C8362',
+  },
+  {
+    name: 'Deep Teal',
+    swatch: '#0D9488',
+    gradient: 'radial-gradient(circle at 50% 50%, #0D9488 0%, #06282B 75%)',
+    accent: '#0D9488',
+  },
+  {
+    name: 'Wine Burgundy',
+    swatch: '#881337',
+    gradient: 'radial-gradient(circle at 50% 50%, #881337 0%, #1F0610 75%)',
+    accent: '#881337',
+  },
+  {
+    name: 'Olive Moss',
+    swatch: '#4D7C0F',
+    gradient: 'radial-gradient(circle at 50% 50%, #4D7C0F 0%, #142207 75%)',
+    accent: '#4D7C0F',
+  },
+  {
+    name: 'Arctic Slate',
+    swatch: '#475569',
+    gradient: 'radial-gradient(circle at 50% 50%, #475569 0%, #0F172A 75%)',
+    accent: '#475569',
+  },
 ];
 
 const BADGE_OPTIONS = ['NEW', 'TRENDING', 'LIMITED', 'BEST SELLER'] as const;
@@ -96,6 +132,7 @@ const CATEGORY_OPTIONS: ProductCategory[] = [
 ];
 const ALL_SIZES: TeeSize[] = ['M', 'L', 'XL'];
 const SLOT_NUMBERS = [1, 2, 3, 4, 5] as const;
+const LOOKBOOK_SLOT_NUMBERS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
 const ORDER_STATUSES = ['Confirmed', 'Packed', 'Shipped', 'Delivered'] as const;
 type OrderStatusOption = (typeof ORDER_STATUSES)[number];
 type AdminTab = 'products' | 'orders';
@@ -307,6 +344,7 @@ export function AdminPanel({ isOpen, onClose }: AdminPanelProps) {
 
   // Orders state
   const [orders, setOrders] = useState<AdminOrder[]>([]);
+  const [showAbandonedOrders, setShowAbandonedOrders] = useState(false);
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [orderEdits, setOrderEdits] = useState<
     Record<string, { status: OrderStatusOption; tracking: string }>
@@ -374,22 +412,15 @@ export function AdminPanel({ isOpen, onClose }: AdminPanelProps) {
   const stats = useMemo(() => {
     const totalRevenue = orders.reduce((sum, o) => {
       const pStatus = (o.payment_status || '').toLowerCase();
-      const oStatus = (o.status || o.order_status || '').toLowerCase();
-      if (
-        pStatus === 'paid' ||
-        pStatus === 'confirmed' ||
-        oStatus === 'confirmed' ||
-        oStatus === 'placed' ||
-        oStatus === 'packed' ||
-        oStatus === 'shipped' ||
-        oStatus === 'delivered'
-      ) {
+      if (pStatus === 'paid') {
         return sum + Number(o.total_amount ?? o.total ?? 0);
       }
       return sum;
     }, 0);
 
     const pendingOrders = orders.filter((o) => {
+      const pStatus = (o.payment_status || '').toLowerCase();
+      if (pStatus === 'pending') return false;
       const s = (o.status || o.order_status || '').toLowerCase();
       return s !== 'delivered' && s !== 'cancelled';
     }).length;
@@ -548,9 +579,15 @@ export function AdminPanel({ isOpen, onClose }: AdminPanelProps) {
     setErrorMsg(null);
     const nextTrending = !product.isTrending;
     try {
+      const updatePayload: Record<string, unknown> = {
+        is_trending: nextTrending,
+      };
+      if (!nextTrending) {
+        updatePayload.hero_order = 99;
+      }
       const { error } = await supabase
         .from('store_products')
-        .update({ is_trending: nextTrending })
+        .update(updatePayload)
         .eq('id', product.id);
       if (error) throw error;
       await refreshProducts();
@@ -571,9 +608,15 @@ export function AdminPanel({ isOpen, onClose }: AdminPanelProps) {
     setErrorMsg(null);
     const nextLookbook = !product.showInLookbook;
     try {
+      const updatePayload: Record<string, unknown> = {
+        show_in_lookbook: nextLookbook,
+      };
+      if (!nextLookbook) {
+        updatePayload.lookbook_order = 99;
+      }
       const { error } = await supabase
         .from('store_products')
-        .update({ show_in_lookbook: nextLookbook })
+        .update(updatePayload)
         .eq('id', product.id);
       if (error) throw error;
       await refreshProducts();
@@ -694,7 +737,9 @@ export function AdminPanel({ isOpen, onClose }: AdminPanelProps) {
 
       const payload = {
         id: productId,
-        slide_number: String(products.length + 1).padStart(2, '0'),
+        slide_number: form.isTrending
+          ? String(form.heroOrder).padStart(2, '0')
+          : String(products.length + 1).padStart(2, '0'),
         name: form.name.trim(),
         price: Number.isFinite(priceNum) ? priceNum : 699,
         original_price: mrpNum && Number.isFinite(mrpNum) ? mrpNum : null,
@@ -710,8 +755,8 @@ export function AdminPanel({ isOpen, onClose }: AdminPanelProps) {
         in_stock: form.inStock && hasAnyStock,
         is_trending: form.isTrending,
         show_in_lookbook: form.showInLookbook,
-        hero_order: form.heroOrder,
-        lookbook_order: form.lookbookOrder,
+        hero_order: form.isTrending ? form.heroOrder : 99,
+        lookbook_order: form.showInLookbook ? form.lookbookOrder : 99,
         size_stock: form.sizeStock,
         sizes: availableSizes.length > 0 ? availableSizes : ['M', 'L', 'XL'],
         hero_bg: form.heroBg,
@@ -1163,6 +1208,33 @@ export function AdminPanel({ isOpen, onClose }: AdminPanelProps) {
           ) : (
             /* Orders Management Tab */
             <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-medium text-[#6B6B6B]">
+                  Showing{' '}
+                  {
+                    orders.filter(
+                      (o) =>
+                        showAbandonedOrders ||
+                        (o.payment_status || '').toLowerCase() !== 'pending'
+                    ).length
+                  }{' '}
+                  order(s)
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setShowAbandonedOrders((prev) => !prev)}
+                  className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                    showAbandonedOrders
+                      ? 'border-[#0B090A] bg-[#0B090A] text-white'
+                      : 'border-[#D3D3D3] bg-white text-[#6B6B6B] hover:border-[#0B090A]'
+                  }`}
+                >
+                  {showAbandonedOrders
+                    ? 'Hiding Abandoned: Off'
+                    : 'Show Unpaid / Abandoned'}
+                </button>
+              </div>
+
               {ordersLoading && orders.length === 0 ? (
                 <div className="space-y-3">
                   {[0, 1, 2].map((i) => (
@@ -1172,39 +1244,63 @@ export function AdminPanel({ isOpen, onClose }: AdminPanelProps) {
                     />
                   ))}
                 </div>
-              ) : orders.length === 0 ? (
+              ) : orders.filter(
+                  (o) =>
+                    showAbandonedOrders ||
+                    (o.payment_status || '').toLowerCase() !== 'pending'
+                ).length === 0 ? (
                 <div className="rounded-3xl border border-[#D3D3D3] bg-white p-10 text-center">
                   <p className="text-sm font-semibold text-[#0B090A]">
-                    No orders found in store_orders yet.
+                    No paid orders found in store_orders yet.
                   </p>
                 </div>
               ) : (
-                orders.map((order) => {
-                  const edit = orderEdits[order.id] ?? {
-                    status: normalizeOrderStatus(
-                      order.status || order.order_status
-                    ),
-                    tracking:
-                      order.tracking_number || order.awb_tracking_id || '',
-                  };
-                  const isSaving = savingOrderId === order.id;
+                orders
+                  .filter(
+                    (o) =>
+                      showAbandonedOrders ||
+                      (o.payment_status || '').toLowerCase() !== 'pending'
+                  )
+                  .map((order) => {
+                    const isAbandoned =
+                      (order.payment_status || '').toLowerCase() === 'pending';
+                    const edit = orderEdits[order.id] ?? {
+                      status: normalizeOrderStatus(
+                        order.status || order.order_status
+                      ),
+                      tracking:
+                        order.tracking_number || order.awb_tracking_id || '',
+                    };
+                    const isSaving = savingOrderId === order.id;
 
-                  return (
-                    <div
-                      key={order.id}
-                      className="rounded-2xl border border-[#D3D3D3] bg-white p-4 shadow-sm sm:p-6"
-                    >
-                      {/* Order Header */}
-                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F5F3F4] pb-3.5">
-                        <div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-display text-sm font-bold text-[#0B090A]">
-                              {order.order_code ||
-                                `#${order.id.slice(0, 8).toUpperCase()}`}
-                            </span>
-                            <span className="rounded-full bg-emerald-600/10 px-2.5 py-0.5 text-[11px] font-semibold capitalize text-emerald-700">
-                              {order.payment_status || 'Paid'}
-                            </span>
+                    return (
+                      <div
+                        key={order.id}
+                        className={`rounded-2xl border bg-white p-4 shadow-sm sm:p-6 ${
+                          isAbandoned
+                            ? 'border-amber-500/40 opacity-80'
+                            : 'border-[#D3D3D3]'
+                        }`}
+                      >
+                        {/* Order Header */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F5F3F4] pb-3.5">
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-display text-sm font-bold text-[#0B090A]">
+                                {order.order_code ||
+                                  `#${order.id.slice(0, 8).toUpperCase()}`}
+                              </span>
+                              <span
+                                className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold capitalize ${
+                                  isAbandoned
+                                    ? 'bg-amber-500/15 text-amber-800'
+                                    : 'bg-emerald-600/10 text-emerald-700'
+                                }`}
+                              >
+                                {isAbandoned
+                                  ? 'Unpaid / Abandoned'
+                                  : order.payment_status || 'Paid'}
+                              </span>
                             {(order.commission_amount ?? 0) > 0 && (
                               <span className="rounded-full bg-[#BA181B]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#BA181B]">
                                 Affiliate: ₹{order.commission_amount} ({order.commission_rate ?? 0}% • {order.commission_status || 'pending'})
@@ -1696,19 +1792,19 @@ export function AdminPanel({ isOpen, onClose }: AdminPanelProps) {
                       </div>
                     )}
 
-                    {/* Lookbook Slot (1-5) */}
+                    {/* Lookbook Slot (1-10) */}
                     {form.showInLookbook && (
                       <div className="rounded-xl border border-[#0B090A]/20 bg-[#F5F3F4] p-3.5">
-                        <div className="mb-2 flex items-center justify-between">
+                        <div className="mb-2.5 flex items-center justify-between">
                           <span className="text-xs font-bold text-[#0B090A]">
-                            Lookbook Slot (1–5)
+                            Lookbook Slot (1–10)
                           </span>
                           <span className="text-[11px] font-semibold text-[#0B090A]">
-                            {lookbookSlotsUsed} / 5 Lookbook Slots Used
+                            {lookbookSlotsUsed} / 10 Lookbook Slots Used
                           </span>
                         </div>
-                        <div className="flex flex-wrap gap-2">
-                          {SLOT_NUMBERS.map((slot) => {
+                        <div className="grid grid-cols-5 gap-2 sm:w-fit">
+                          {LOOKBOOK_SLOT_NUMBERS.map((slot) => {
                             const active = form.lookbookOrder === slot;
                             return (
                               <button

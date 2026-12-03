@@ -56,7 +56,7 @@ export function CheckoutModal({
   onTrackOrder,
 }: CheckoutModalProps) {
   const { user, refreshOrders } = useAuth();
-  const { refreshProducts } = useProducts();
+  const { products, refreshProducts } = useProducts();
 
   // Customer info
   const [fullName, setFullName] = useState('');
@@ -80,12 +80,21 @@ export function CheckoutModal({
   const [pinLoading, setPinLoading] = useState(false);
   const [pinError, setPinError] = useState('');
 
-  // Payment & submission (Razorpay only; COD disabled for initial drops)
+  // Payment & submission
   const [paymentMethod, setPaymentMethod] = useState<'RAZORPAY'>('RAZORPAY');
   const [submitting, setSubmitting] = useState(false);
   const [confirmedOrderId, setConfirmedOrderId] = useState<string | null>(null);
+  const [recoveryNotice, setRecoveryNotice] = useState<string | null>(null);
+  const [paymentError, setPaymentError] = useState<string>('');
 
   const shippingFee = 0;
+  const totalQty = items.reduce((sum, item) => sum + item.quantity, 0);
+  const mrpTotal = items.reduce((sum, item) => {
+    const prod = products.find((p) => p.id === item.productId);
+    const unitMrp = prod?.originalPrice ?? item.price;
+    return sum + unitMrp * item.quantity;
+  }, 0);
+  const discountTotal = Math.max(mrpTotal - subtotal, 0);
   const total = subtotal + shippingFee;
 
   // Pre-fill contact info + saved address when modal opens
@@ -175,136 +184,52 @@ export function CheckoutModal({
 
   const handleClose = () => {
     setConfirmedOrderId(null);
+    setRecoveryNotice(null);
+    setPaymentError('');
     setIsAreaOpen(false);
     setIsPaymentOpen(false);
     onClose();
   };
 
-  const finalizeOrder = async (paymentId: string) => {
-    const orderId = `PS-${Date.now().toString().slice(-6)}`;
-    const fullFormattedAddress = `${landmark.trim()}, ${area.trim()}, ${city.trim()}, ${stateName.trim()} - ${pincode.trim()}`;
-
-    if (saveAddress) {
-      const addressPayload: SavedAddress = {
-        phone: phone.trim(),
-        pincode: pincode.trim(),
-        area: area.trim(),
-        landmark: landmark.trim(),
-        city: city.trim(),
-        stateName: stateName.trim(),
-      };
-
-      try {
-        localStorage.setItem(SAVED_ADDRESS_KEY, JSON.stringify(addressPayload));
-      } catch {
-        // Ignore storage errors
-      }
-
-      if (user) {
-        await supabase.auth.updateUser({
-          data: { saved_address: addressPayload },
-        });
-      }
-    }
+  const persistAddressIfNeeded = async () => {
+    if (!saveAddress) return;
+    const addressPayload: SavedAddress = {
+      phone: phone.trim(),
+      pincode: pincode.trim(),
+      area: area.trim(),
+      landmark: landmark.trim(),
+      city: city.trim(),
+      stateName: stateName.trim(),
+    };
 
     try {
-      // Check np_store_ref in localStorage for valid non-expired, non-self referral
-      let referredBy: string | null = null;
-      let commissionRate = 0;
-      let commissionAmount = referralCode ? Math.round(total * 0.1) : 0;
-      let commissionStatus: string | undefined;
+      localStorage.setItem(SAVED_ADDRESS_KEY, JSON.stringify(addressPayload));
+    } catch {
+      // Ignore storage errors
+    }
 
-      try {
-        const rawStoreRef = localStorage.getItem('np_store_ref');
-        if (rawStoreRef) {
-          const parsed = JSON.parse(rawStoreRef) as {
-            refId?: string;
-            expiresAt?: number;
-          };
-          if (
-            parsed?.refId &&
-            typeof parsed.expiresAt === 'number' &&
-            parsed.expiresAt > Date.now() &&
-            parsed.refId !== user?.id
-          ) {
-            const { data: rpcRate, error: rpcErr } = await supabase.rpc(
-              'get_referrer_commission_rate',
-              { p_ref_id: parsed.refId }
-            );
-            const numericRate = Number(rpcRate ?? 0);
-            if (!rpcErr && numericRate > 0) {
-              referredBy = parsed.refId;
-              commissionRate = numericRate;
-              commissionAmount = Math.round((total * numericRate) / 100);
-              commissionStatus = 'pending';
-            }
-          }
-        }
-      } catch (refErr) {
-        console.error('Referral commission lookup failed:', refErr);
-      }
+    if (user) {
+      await supabase.auth.updateUser({
+        data: { saved_address: addressPayload },
+      });
+    }
+  };
 
-      const orderPayload: Record<string, unknown> = {
-        order_code: orderId,
-        user_id: user?.id ?? null,
-        customer_name: fullName.trim(),
-        customer_phone: phone.trim(),
-        shipping_address: `${landmark.trim()}, ${area.trim()}`,
-        city: city.trim(),
-        state: stateName.trim(),
-        pincode: pincode.trim(),
-        items: items.map((i) => ({
-          productId: i.productId,
-          name: i.name,
-          size: i.size,
-          quantity: i.quantity,
-          price: i.price,
-        })),
-        total_amount: total,
-        payment_method: paymentMethod,
-        upi_utr: paymentId,
-        payment_status: 'paid',
-        order_status: 'placed',
-        affiliate_ref_code: referralCode,
-        commission_amount: commissionAmount,
-        commission_credited: false,
-      };
+  const completeClientOrderState = async (
+    orderCode: string,
+    isRecovery = false
+  ) => {
+    const fullFormattedAddress = `${landmark.trim()}, ${area.trim()}, ${city.trim()}, ${stateName.trim()} - ${pincode.trim()}`;
 
-      if (referredBy && commissionRate > 0) {
-        orderPayload.referred_by = referredBy;
-        orderPayload.commission_rate = commissionRate;
-        orderPayload.commission_status = commissionStatus;
-      }
-
-      const { error } = await supabase.from('store_orders').insert(orderPayload);
-
-      if (error) {
-        console.error('Supabase insert error:', error.message, '|', error.details, '|', error.hint);
-      } else {
-        for (const item of items) {
-          try {
-            await supabase.rpc('deduct_product_stock', {
-              p_product_id: item.productId,
-              p_size: item.size,
-              p_qty: item.quantity,
-            });
-          } catch (rpcErr) {
-            console.error('Stock deduction failed for', item.productId, rpcErr);
-          }
-        }
-        await refreshProducts();
-        if (user) {
-          await refreshOrders();
-        }
-      }
-    } catch (err) {
-      console.error('Order save failed:', err);
+    await refreshProducts();
+    if (user) {
+      await refreshOrders();
     }
 
     const newOrder = {
-      id: orderId,
+      id: orderCode,
       createdAt: new Date().toISOString(),
-      status: 'Paid',
+      status: isRecovery ? 'Processing' : 'Paid',
       items,
       subtotal,
       total,
@@ -319,7 +244,13 @@ export function CheckoutModal({
     } as unknown as OrderRecord;
 
     onOrderConfirmed(newOrder);
-    setConfirmedOrderId(orderId);
+    if (isRecovery) {
+      setRecoveryNotice(
+        'Payment received! If your network dropped, your order will auto-confirm within 1–2 minutes. Check Profile → Orders.'
+      );
+    } else {
+      setConfirmedOrderId(orderCode);
+    }
     setSubmitting(false);
   };
 
@@ -327,54 +258,167 @@ export function CheckoutModal({
     e.preventDefault();
     if (items.length === 0) return;
 
-    const razorpayKey = import.meta.env.VITE_RAZORPAY_KEY_ID;
-    if (!razorpayKey) {
-      alert('Razorpay Key ID is missing in .env (VITE_RAZORPAY_KEY_ID).');
-      return;
-    }
-
     if (!window.Razorpay) {
-      alert('Razorpay SDK failed to load. Check your internet connection.');
+      setPaymentError(
+        'Payment gateway failed to load. Check your internet connection.'
+      );
       return;
     }
 
     setSubmitting(true);
+    setPaymentError('');
 
-    const options = {
-      key: razorpayKey,
-      amount: total * 100, // Razorpay expects amount in paise
-      currency: 'INR',
-      name: 'Prime Store',
-      description: `Order for ${items.length} item(s)`,
-      image: '/logo.png',
-      prefill: {
-        name: fullName.trim(),
-        email: email.trim(),
-        contact: phone.trim(),
-      },
-      notes: {
-        pincode: pincode.trim(),
-        referral_code: referralCode || 'none',
-      },
-      theme: {
-        color: '#BA181B',
-      },
-      handler: async (response: { razorpay_payment_id: string }) => {
-        await finalizeOrder(response.razorpay_payment_id);
-      },
-      modal: {
-        ondismiss: () => {
-          setSubmitting(false);
+    try {
+      await persistAddressIfNeeded();
+
+      let referralId: string | null = null;
+      try {
+        const rawStoreRef = localStorage.getItem('np_store_ref');
+        if (rawStoreRef) {
+          const parsed = JSON.parse(rawStoreRef) as {
+            refId?: string;
+            expiresAt?: number;
+          };
+          if (
+            parsed?.refId &&
+            typeof parsed.expiresAt === 'number' &&
+            parsed.expiresAt > Date.now() &&
+            parsed.refId !== user?.id
+          ) {
+            referralId = parsed.refId;
+          }
+        }
+      } catch {
+        referralId = null;
+      }
+
+      const createRes = await fetch('/api/create-order', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          items: items.map((i) => ({
+            productId: i.productId,
+            size: i.size,
+            quantity: i.quantity,
+          })),
+          shippingDetails: {
+            fullName: fullName.trim(),
+            email: email.trim(),
+            phone: phone.trim(),
+            address: `${landmark.trim()}, ${area.trim()}`,
+            city: city.trim(),
+            state: stateName.trim(),
+            pincode: pincode.trim(),
+            referralCode,
+          },
+          userId: user?.id ?? null,
+          referralId,
+        }),
+      });
+
+      const createData = (await createRes.json()) as {
+        razorpayOrderId?: string;
+        orderCode?: string;
+        amount?: number;
+        keyId?: string;
+        error?: string;
+      };
+
+      if (!createRes.ok || !createData.razorpayOrderId || !createData.keyId) {
+        throw new Error(
+          createData.error || 'Could not initialize secure checkout.'
+        );
+      }
+
+      const options = {
+        key: createData.keyId,
+        amount: createData.amount,
+        currency: 'INR',
+        order_id: createData.razorpayOrderId,
+        name: 'Prime Store',
+        description: `Order for ${totalQty} item(s)`,
+        image: `${window.location.origin}/logo.png`,
+        prefill: {
+          name: fullName.trim(),
+          email: email.trim(),
+          contact: phone.trim(),
         },
-      },
-    };
+        notes: {
+          order_code: createData.orderCode || '',
+          pincode: pincode.trim(),
+          referral_code: referralCode || 'none',
+        },
+        theme: {
+          color: '#0a0a0a',
+        },
+        handler: async (response: {
+          razorpay_order_id: string;
+          razorpay_payment_id: string;
+          razorpay_signature: string;
+        }) => {
+          try {
+            const verifyRes = await fetch('/api/verify-payment', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature,
+              }),
+            });
 
-    const rzp = new window.Razorpay(options);
-    rzp.on('payment.failed', () => {
+            if (verifyRes.status === 400) {
+              const errBody = (await verifyRes.json()) as { error?: string };
+              setPaymentError(
+                errBody.error || 'Payment verification failed. Contact support.'
+              );
+              setSubmitting(false);
+              return;
+            }
+
+            if (!verifyRes.ok) {
+              await completeClientOrderState(
+                createData.orderCode || response.razorpay_order_id,
+                true
+              );
+              return;
+            }
+
+            const verifyData = (await verifyRes.json()) as {
+              verified?: boolean;
+              orderCode?: string;
+            };
+            await completeClientOrderState(
+              verifyData.orderCode || createData.orderCode || 'PS-ORDER',
+              false
+            );
+          } catch {
+            // Network drop during verify-payment -> calm recovery notice (webhook auto-confirms)
+            await completeClientOrderState(
+              createData.orderCode || response.razorpay_order_id,
+              true
+            );
+          }
+        },
+        modal: {
+          ondismiss: () => {
+            setSubmitting(false);
+          },
+        },
+      };
+
+      const rzp = new window.Razorpay(options);
+      rzp.on('payment.failed', () => {
+        setSubmitting(false);
+        setPaymentError('Payment failed or was cancelled. Please try again.');
+      });
+      rzp.open();
+    } catch (err) {
+      setPaymentError(
+        err instanceof Error ? err.message : 'Unable to start payment.'
+      );
       setSubmitting(false);
-      alert('Payment failed or was cancelled. Please try again.');
-    });
-    rzp.open();
+    }
   };
 
   return (
@@ -383,7 +427,11 @@ export function CheckoutModal({
         {/* Header */}
         <div className="flex items-center justify-between border-b border-black/10 px-6 py-4">
           <h2 className="font-serif text-2xl tracking-tight">
-            {confirmedOrderId ? 'Order Confirmed' : 'Checkout'}
+            {confirmedOrderId
+              ? 'Order Confirmed'
+              : recoveryNotice
+                ? 'Payment Received'
+                : 'Checkout'}
           </h2>
           <button
             type="button"
@@ -396,7 +444,28 @@ export function CheckoutModal({
         </div>
 
         {/* Body */}
-        {confirmedOrderId ? (
+        {recoveryNotice ? (
+          <div className="flex flex-col items-center justify-center gap-4 p-8 text-center">
+            <div className="flex h-14 w-14 items-center justify-center rounded-full bg-emerald-600/10 text-emerald-700">
+              <CheckCircle2 className="h-8 w-8" />
+            </div>
+            <div>
+              <h3 className="text-xl font-bold">Payment Received</h3>
+              <p className="mt-2 text-sm leading-relaxed text-black/70">
+                {recoveryNotice}
+              </p>
+            </div>
+            <div className="mt-2 flex w-full gap-3">
+              <button
+                type="button"
+                onClick={handleClose}
+                className="flex-1 rounded-full bg-[#0B090A] py-3 text-sm font-semibold text-white transition hover:bg-[#BA181B]"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        ) : confirmedOrderId ? (
           <div className="flex flex-col items-center justify-center gap-4 p-8 text-center">
             <div className="flex h-14 w-14 items-center justify-center rounded-full bg-emerald-600/10 text-emerald-700">
               <CheckCircle2 className="h-8 w-8" />
@@ -651,7 +720,7 @@ export function CheckoutModal({
                   </div>
                   <div>
                     <p className="text-sm font-semibold">
-                      Razorpay (UPI, Cards, NetBanking)
+                      UPI, Cards &amp; NetBanking
                     </p>
                     <p className="text-[11px] text-emerald-700">
                       Instant confirmation • Free Shipping
@@ -678,7 +747,7 @@ export function CheckoutModal({
                   >
                     <div>
                       <p className="text-sm font-semibold text-[#0B090A]">
-                        Razorpay (UPI, Cards, NetBanking)
+                        UPI, Cards &amp; NetBanking
                       </p>
                       <p className="text-[11px] text-emerald-700">
                         GPay, PhonePe, Paytm &amp; Cards • Free Shipping
@@ -712,12 +781,20 @@ export function CheckoutModal({
               )}
             </div>
 
-            {/* Order Summary */}
-            <div className="space-y-1.5 rounded-xl border border-black/10 bg-white p-4 text-sm">
+            {/* Professional Price Breakdown */}
+            <div className="space-y-2 rounded-xl border border-black/10 bg-white p-4 text-sm">
               <div className="flex justify-between text-black/65">
-                <span>Subtotal ({items.length} items)</span>
-                <span>₹{subtotal}</span>
+                <span>
+                  Total MRP ({totalQty} {totalQty === 1 ? 'item' : 'items'})
+                </span>
+                <span>₹{mrpTotal}</span>
               </div>
+              {discountTotal > 0 && (
+                <div className="flex justify-between text-emerald-700">
+                  <span>Prime Store Discount</span>
+                  <span className="font-semibold">-₹{discountTotal}</span>
+                </div>
+              )}
               <div className="flex justify-between text-black/65">
                 <span>Shipping</span>
                 <span className="font-medium text-emerald-700">Free</span>
@@ -728,11 +805,22 @@ export function CheckoutModal({
                   <span className="font-semibold">{referralCode}</span>
                 </div>
               )}
-              <div className="flex justify-between border-t border-black/10 pt-2 text-base font-bold">
-                <span>Total</span>
+              <div className="flex justify-between border-t border-black/10 pt-2.5 text-base font-bold text-[#0B090A]">
+                <span>Total Payable</span>
                 <span>₹{total}</span>
               </div>
+              {discountTotal > 0 && (
+                <div className="mt-1 rounded-lg bg-emerald-600/10 px-3 py-2 text-center text-xs font-semibold text-emerald-700">
+                  You&apos;re saving ₹{discountTotal} on this order!
+                </div>
+              )}
             </div>
+
+            {paymentError && (
+              <p className="rounded-xl bg-[#BA181B]/10 px-3.5 py-2.5 text-xs font-medium text-[#BA181B]">
+                {paymentError}
+              </p>
+            )}
 
             <button
               type="submit"
@@ -740,7 +828,7 @@ export function CheckoutModal({
               className="flex w-full items-center justify-center gap-2 rounded-full bg-[#0B090A] py-3.5 text-sm font-semibold text-white transition hover:bg-[#BA181B] disabled:opacity-50"
             >
               <ShieldCheck className="h-4 w-4" />
-              {submitting ? 'Processing...' : `Pay ₹${total} via Razorpay`}
+              {submitting ? 'Processing...' : `Pay ₹${total} Securely`}
             </button>
           </form>
         )}

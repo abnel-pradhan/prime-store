@@ -10,12 +10,26 @@ import {
   Ruler,
   Share2,
   ShoppingBag,
+  Star,
   X,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { useProducts } from '../context/ProductsContext';
 import { SIZE_GUIDE } from '../data/products';
+import { supabase } from '../lib/supabaseClient';
 import type { Product, TeeSize } from '../types/store';
+
+interface StoreReview {
+  id: string;
+  product_id: string;
+  user_id: string;
+  user_name?: string | null;
+  rating: number;
+  comment?: string | null;
+  is_verified_buyer?: boolean | null;
+  created_at: string;
+}
 
 const ALL_SIZES: TeeSize[] = ['M', 'L', 'XL'];
 
@@ -51,13 +65,40 @@ export function ProductModal({
   onClose,
   onAddToCart,
 }: ProductModalProps) {
-  const { user, commissionRate, wishlist, toggleWishlist } = useAuth();
+  const { user, commissionRate, wishlist, pastOrders, toggleWishlist } =
+    useAuth();
+  const { refreshProducts } = useProducts();
   const [selectedSize, setSelectedSize] = useState<TeeSize>('L');
   const [quantity, setQuantity] = useState<number>(1);
   const [addedToCart, setAddedToCart] = useState(false);
   const [activeImageIdx, setActiveImageIdx] = useState<number>(0);
   const [heartPop, setHeartPop] = useState(false);
   const [copied, setCopied] = useState(false);
+
+  // Reviews state
+  const [reviews, setReviews] = useState<StoreReview[]>([]);
+  const [reviewsLoading, setReviewsLoading] = useState(false);
+  const [myRating, setMyRating] = useState<number>(5);
+  const [myComment, setMyComment] = useState<string>('');
+  const [submittingReview, setSubmittingReview] = useState(false);
+  const [reviewError, setReviewError] = useState<string>('');
+  const [reviewSuccess, setReviewSuccess] = useState<string>('');
+
+  const fetchReviews = useCallback(async (productId: string) => {
+    setReviewsLoading(true);
+    try {
+      const { data, error } = await supabase
+        .from('store_reviews')
+        .select('*')
+        .eq('product_id', productId)
+        .order('created_at', { ascending: false });
+      if (!error && data) {
+        setReviews(data as StoreReview[]);
+      }
+    } finally {
+      setReviewsLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     if (!product) return;
@@ -69,7 +110,12 @@ export function ProductModal({
     setQuantity(1);
     setAddedToCart(false);
     setActiveImageIdx(0);
-  }, [product]);
+    setReviewError('');
+    setReviewSuccess('');
+    setMyRating(5);
+    setMyComment('');
+    void fetchReviews(product.id);
+  }, [product, fetchReviews]);
 
   const isWishlisted = product ? wishlist.includes(product.id) : false;
   const selectedSizeStock = product
@@ -119,6 +165,72 @@ export function ProductModal({
       // Ignore clipboard errors
     }
   };
+
+  const isVerifiedBuyer = Boolean(
+    product &&
+      user &&
+      pastOrders.some((order) => {
+        const st = (
+          (order as { status?: string; order_status?: string }).status ||
+          (order as { order_status?: string }).order_status ||
+          ''
+        ).toLowerCase();
+        const eligible =
+          st === 'delivered' ||
+          st === 'confirmed' ||
+          st === 'placed' ||
+          st === 'packed' ||
+          st === 'shipped';
+        if (!eligible) return false;
+        return (order.items || []).some(
+          (i: { productId?: string; name?: string }) =>
+            i.productId === product.id || i.name === product.name
+        );
+      })
+  );
+
+  const handleSubmitReview = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!product || !user) return;
+    setSubmittingReview(true);
+    setReviewError('');
+    setReviewSuccess('');
+    try {
+      const { error } = await supabase.from('store_reviews').upsert(
+        {
+          product_id: product.id,
+          user_id: user.id,
+          user_name:
+            (user.user_metadata?.full_name as string | undefined) ||
+            user.email?.split('@')[0] ||
+            'Prime Member',
+          rating: myRating,
+          comment: myComment.trim(),
+          is_verified_buyer: isVerifiedBuyer,
+        },
+        { onConflict: 'product_id,user_id' }
+      );
+      if (error) throw error;
+      setReviewSuccess('Review published! Thank you.');
+      setMyComment('');
+      await fetchReviews(product.id);
+      await refreshProducts();
+    } catch (err) {
+      setReviewError(
+        err instanceof Error ? err.message : 'Could not submit review.'
+      );
+    } finally {
+      setSubmittingReview(false);
+    }
+  };
+
+  const averageRating =
+    reviews.length > 0
+      ? (
+          reviews.reduce((sum, r) => sum + Number(r.rating || 0), 0) /
+          reviews.length
+        ).toFixed(1)
+      : product?.rating || '4.9';
 
   const handleWishlist = () => {
     if (!product) return;
@@ -499,6 +611,143 @@ export function ProductModal({
                   </motion.button>
                 </motion.div>
               </motion.div>
+            </div>
+
+            {/* Customer Reviews & Ratings Section */}
+            <div className="border-t border-[#D3D3D3] bg-[#FFFFFF] p-6 sm:p-8">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="font-display text-base font-bold tracking-[-0.02em] text-[#0B090A] sm:text-lg">
+                    Customer Reviews
+                  </h3>
+                  <div className="mt-1 flex items-center gap-2 text-xs text-[#6B6B6B]">
+                    <span className="inline-flex items-center gap-1 font-bold text-[#0B090A]">
+                      <Star className="h-3.5 w-3.5 fill-[#E5383B] text-[#E5383B]" />
+                      {averageRating}
+                    </span>
+                    <span>•</span>
+                    <span>
+                      {reviews.length}{' '}
+                      {reviews.length === 1 ? 'review' : 'reviews'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Write a Review Form (logged-in users) */}
+              {user ? (
+                <form
+                  onSubmit={handleSubmitReview}
+                  className="mt-4 rounded-2xl border border-[#D3D3D3] bg-[#F5F3F4] p-4"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[#0B090A]">
+                      Write a Review
+                    </span>
+                    <div className="flex items-center gap-1">
+                      {[1, 2, 3, 4, 5].map((star) => (
+                        <button
+                          key={star}
+                          type="button"
+                          onClick={() => setMyRating(star)}
+                          aria-label={`Rate ${star} stars`}
+                          className="p-0.5 transition-transform hover:scale-110"
+                        >
+                          <Star
+                            className={`h-4 w-4 ${
+                              star <= myRating
+                                ? 'fill-[#E5383B] text-[#E5383B]'
+                                : 'text-[#B1A7A6]'
+                            }`}
+                          />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="mt-3 flex flex-col gap-2.5 sm:flex-row">
+                    <input
+                      type="text"
+                      required
+                      maxLength={280}
+                      value={myComment}
+                      onChange={(e) => setMyComment(e.target.value)}
+                      placeholder="Share your thoughts on fit, fabric, and print..."
+                      className="flex-1 rounded-xl border border-[#D3D3D3] bg-white px-3.5 py-2 text-xs text-[#0B090A] outline-none focus:border-[#0B090A]"
+                    />
+                    <button
+                      type="submit"
+                      disabled={submittingReview}
+                      className="rounded-xl bg-[#0B090A] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#BA181B] disabled:opacity-50"
+                    >
+                      {submittingReview ? 'Submitting...' : 'Submit'}
+                    </button>
+                  </div>
+
+                  {reviewError && (
+                    <p className="mt-2 text-xs font-medium text-[#BA181B]">
+                      {reviewError}
+                    </p>
+                  )}
+                  {reviewSuccess && (
+                    <p className="mt-2 text-xs font-medium text-emerald-700">
+                      {reviewSuccess}
+                    </p>
+                  )}
+                </form>
+              ) : (
+                <p className="mt-3 text-xs text-[#6B6B6B]">
+                  Sign in to leave a rating or review for this drop.
+                </p>
+              )}
+
+              {/* Reviews List */}
+              <div className="mt-4 space-y-3">
+                {reviewsLoading ? (
+                  <p className="text-xs text-[#6B6B6B]">Loading reviews...</p>
+                ) : reviews.length === 0 ? (
+                  <p className="text-xs text-[#6B6B6B]">
+                    No reviews yet. Be the first to review this tee!
+                  </p>
+                ) : (
+                  reviews.map((rev) => (
+                    <div
+                      key={rev.id}
+                      className="rounded-2xl border border-[#D3D3D3]/70 bg-[#F5F3F4]/60 p-3.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-bold text-[#0B090A]">
+                            {rev.user_name || 'Prime Member'}
+                          </span>
+                          {rev.is_verified_buyer && (
+                            <span className="rounded-full bg-emerald-600/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                              Verified Buyer
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-0.5">
+                          {[1, 2, 3, 4, 5].map((s) => (
+                            <Star
+                              key={s}
+                              className={`h-3 w-3 ${
+                                s <= rev.rating
+                                  ? 'fill-[#E5383B] text-[#E5383B]'
+                                  : 'text-[#D3D3D3]'
+                              }`}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                      {rev.comment && (
+                        <p className="mt-1.5 text-xs leading-relaxed text-[#6B6B6B]">
+                          {rev.comment}
+                        </p>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
             </div>
           </motion.div>
         </motion.div>

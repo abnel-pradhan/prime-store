@@ -31,7 +31,7 @@ export function FeaturedDropsCarousel({
 
   return (
     <section id="drops" className="relative bg-[#F5F3F4] py-20 sm:py-28">
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-7xl px-3 sm:px-6 lg:px-8">
         {/* Centered Editorial Section Header */}
         <motion.div
           initial={{ opacity: 0, y: 18 }}
@@ -84,16 +84,16 @@ export function FeaturedDropsCarousel({
 
         {/* Responsive All-Products Grid */}
         {loading && products.length === 0 ? (
-          <div className="mt-12 grid grid-cols-1 gap-6 sm:mt-14 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          <div className="mt-10 grid grid-cols-2 gap-2.5 sm:mt-14 sm:gap-6 lg:grid-cols-3 xl:grid-cols-4">
             {[0, 1, 2, 3].map((i) => (
               <div
                 key={i}
-                className="h-[420px] animate-pulse rounded-2xl border border-[#D3D3D3] bg-white p-6"
+                className="h-[280px] animate-pulse rounded-2xl border border-[#D3D3D3] bg-white p-2.5 sm:h-[420px] sm:rounded-3xl sm:p-5"
               >
-                <div className="h-5 w-20 rounded-full bg-black/10" />
-                <div className="my-6 h-52 rounded-xl bg-black/5" />
-                <div className="h-5 w-3/4 rounded-full bg-black/10" />
-                <div className="mt-3 h-4 w-1/2 rounded-full bg-black/10" />
+                <div className="h-4 w-16 rounded-full bg-black/10 sm:h-5 sm:w-20" />
+                <div className="my-3 aspect-square w-full rounded-xl bg-black/5 sm:my-4" />
+                <div className="h-4 w-3/4 rounded-full bg-black/10 sm:h-5" />
+                <div className="mt-2 h-3 w-1/2 rounded-full bg-black/10 sm:mt-3 sm:h-4" />
               </div>
             ))}
           </div>
@@ -104,7 +104,7 @@ export function FeaturedDropsCarousel({
             </p>
           </div>
         ) : (
-          <div className="mt-12 grid grid-cols-1 gap-6 sm:mt-14 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          <div className="mt-10 grid grid-cols-2 gap-2.5 sm:mt-14 sm:gap-6 lg:grid-cols-3 xl:grid-cols-4">
             {filteredProducts.map((product, index) => (
               <motion.div
                 key={product.id}
