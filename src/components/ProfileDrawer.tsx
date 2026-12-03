@@ -95,6 +95,7 @@ export function ProfileDrawer({
     pastOrders,
     affiliateTier,
     commissionRate,
+    partnerStatus,
     toggleWishlist,
     signOut,
   } = useAuth();
@@ -477,11 +478,19 @@ export function ProfileDrawer({
                         +91 {user.user_metadata.phone}
                       </p>
                     )}
-                    {commissionRate > 0 && (
+                    {commissionRate > 0 ? (
                       <div className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-[#BA181B]/25 bg-[#BA181B]/10 px-3 py-1 text-[11px] font-semibold text-[#BA181B]">
                         <span>
                           {affiliateTier} • {commissionRate}% Store Commission
                         </span>
+                      </div>
+                    ) : partnerStatus === 'pending' ? (
+                      <div className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-black/15 bg-black/5 px-3 py-1 text-[11px] font-semibold text-black/65">
+                        <span>Verification Pending • 0% Commission</span>
+                      </div>
+                    ) : (
+                      <div className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-black/10 bg-black/[0.03] px-3 py-1 text-[11px] font-medium text-black/55">
+                        <span>Standard Account</span>
                       </div>
                     )}
                   </div>

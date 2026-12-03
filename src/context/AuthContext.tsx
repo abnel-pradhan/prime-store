@@ -22,6 +22,8 @@ export interface PastOrder {
   }>;
 }
 
+export type PartnerStatus = 'approved' | 'pending' | 'free';
+
 interface AuthContextType {
   user: User | null;
   loading: boolean;
@@ -29,6 +31,7 @@ interface AuthContextType {
   pastOrders: PastOrder[];
   affiliateTier: string;
   commissionRate: number;
+  partnerStatus: PartnerStatus;
   toggleWishlist: (productId: string) => Promise<void>;
   refreshOrders: () => Promise<void>;
   signOut: () => Promise<void>;
@@ -50,38 +53,106 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   });
   const [pastOrders, setPastOrders] = useState<PastOrder[]>([]);
-  const [affiliateTier, setAffiliateTier] = useState<string>('Free / Standard');
+  const [affiliateTier, setAffiliateTier] = useState<string>('Standard Account');
   const [commissionRate, setCommissionRate] = useState<number>(0);
+  const [partnerStatus, setPartnerStatus] = useState<PartnerStatus>('free');
 
-  // Fetch NewarPrime package tier for affiliate commission rate
+  // Fetch NewarPrime package tier + approval status for affiliate commission rate
   const fetchProfilePackage = async (userId: string) => {
     try {
       const { data, error } = await supabase
         .from('profiles')
-        .select('package_name')
+        .select('*')
         .eq('id', userId)
         .maybeSingle();
 
       if (error || !data) {
-        setAffiliateTier('Free / Standard');
+        setAffiliateTier('Standard Account');
         setCommissionRate(0);
+        setPartnerStatus('free');
         return;
       }
 
-      const pkg = data.package_name as string | null | undefined;
-      if (pkg === 'Pro Package') {
+      const row = data as Record<string, unknown>;
+      const pkgLower = String(row.package_name ?? '')
+        .trim()
+        .toLowerCase();
+
+      const isPro = pkgLower.includes('pro');
+      const isStarter =
+        pkgLower.includes('starter') || pkgLower.includes('basic');
+
+      if (!isPro && !isStarter) {
+        setAffiliateTier('Standard Account');
+        setCommissionRate(0);
+        setPartnerStatus('free');
+        return;
+      }
+
+      const statusVal = String(
+        row.status ??
+          row.package_status ??
+          row.payment_status ??
+          row.approval_status ??
+          ''
+      )
+        .trim()
+        .toLowerCase();
+
+      const explicitApproved =
+        row.is_approved === true ||
+        row.approved === true ||
+        row.is_active === true;
+      const explicitUnapproved =
+        row.is_approved === false ||
+        row.approved === false ||
+        row.is_active === false ||
+        statusVal === 'pending' ||
+        statusVal === 'unapproved' ||
+        statusVal === 'rejected' ||
+        statusVal === 'inactive';
+
+      const statusApproved =
+        explicitApproved ||
+        statusVal === 'approved' ||
+        statusVal === 'active' ||
+        statusVal === 'verified' ||
+        statusVal === 'paid' ||
+        statusVal === 'completed';
+
+      const hasStatusField =
+        row.is_approved !== undefined ||
+        row.approved !== undefined ||
+        row.is_active !== undefined ||
+        row.status !== undefined ||
+        row.package_status !== undefined ||
+        row.payment_status !== undefined ||
+        row.approval_status !== undefined;
+
+      const isApproved = hasStatusField
+        ? statusApproved && !explicitUnapproved
+        : true;
+
+      if (!isApproved) {
+        setAffiliateTier('Verification Pending');
+        setCommissionRate(0);
+        setPartnerStatus('pending');
+        return;
+      }
+
+      if (isPro) {
         setAffiliateTier('Pro Partner');
         setCommissionRate(6);
-      } else if (pkg === 'Starter Package') {
+        setPartnerStatus('approved');
+      } else {
         setAffiliateTier('Starter Partner');
         setCommissionRate(3);
-      } else {
-        setAffiliateTier('Free / Standard');
-        setCommissionRate(0);
+        setPartnerStatus('approved');
       }
     } catch {
-      setAffiliateTier('Free / Standard');
+      setAffiliateTier('Standard Account');
       setCommissionRate(0);
+      setPartnerStatus('free');
     }
   };
 
@@ -135,8 +206,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         fetchProfilePackage(currentUser.id);
       } else {
         setPastOrders([]);
-        setAffiliateTier('Free / Standard');
+        setAffiliateTier('Standard Account');
         setCommissionRate(0);
+        setPartnerStatus('free');
         const saved = localStorage.getItem(LOCAL_WISHLIST_KEY);
         setWishlist(saved ? JSON.parse(saved) : []);
       }
@@ -187,6 +259,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         pastOrders,
         affiliateTier,
         commissionRate,
+        partnerStatus,
         toggleWishlist,
         refreshOrders,
         signOut,

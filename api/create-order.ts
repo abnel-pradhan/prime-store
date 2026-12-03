@@ -170,16 +170,68 @@ export default async function handler(req: VercelReq, res: VercelRes) {
     let commissionStatus: string | undefined;
 
     if (referralId && referralId !== userId) {
-      const { data: rpcRate, error: rpcErr } = await supabaseAdmin.rpc(
-        'get_referrer_commission_rate',
-        { p_ref_id: referralId }
-      );
-      const numericRate = Number(rpcRate ?? 0);
-      if (!rpcErr && numericRate > 0) {
-        referredBy = referralId;
-        commissionRate = numericRate;
-        commissionAmount = Math.round((finalAmount * numericRate) / 100);
-        commissionStatus = 'pending';
+      const { data: refProfile } = await supabaseAdmin
+        .from('profiles')
+        .select('*')
+        .eq('id', referralId)
+        .maybeSingle();
+
+      if (refProfile) {
+        const refRow = refProfile as Record<string, unknown>;
+        const statusVal = String(
+          refRow.status ??
+            refRow.package_status ??
+            refRow.payment_status ??
+            refRow.approval_status ??
+            ''
+        )
+          .trim()
+          .toLowerCase();
+        const explicitApproved =
+          refRow.is_approved === true ||
+          refRow.approved === true ||
+          refRow.is_active === true;
+        const explicitUnapproved =
+          refRow.is_approved === false ||
+          refRow.approved === false ||
+          refRow.is_active === false ||
+          statusVal === 'pending' ||
+          statusVal === 'unapproved' ||
+          statusVal === 'rejected' ||
+          statusVal === 'inactive';
+        const statusApproved =
+          explicitApproved ||
+          statusVal === 'approved' ||
+          statusVal === 'active' ||
+          statusVal === 'verified' ||
+          statusVal === 'paid' ||
+          statusVal === 'completed';
+        const hasStatusField =
+          refRow.is_approved !== undefined ||
+          refRow.approved !== undefined ||
+          refRow.is_active !== undefined ||
+          refRow.status !== undefined ||
+          refRow.package_status !== undefined ||
+          refRow.payment_status !== undefined ||
+          refRow.approval_status !== undefined;
+
+        const isReferrerApproved = hasStatusField
+          ? statusApproved && !explicitUnapproved
+          : true;
+
+        if (isReferrerApproved) {
+          const { data: rpcRate, error: rpcErr } = await supabaseAdmin.rpc(
+            'get_referrer_commission_rate',
+            { p_ref_id: referralId }
+          );
+          const numericRate = Number(rpcRate ?? 0);
+          if (!rpcErr && numericRate > 0) {
+            referredBy = referralId;
+            commissionRate = numericRate;
+            commissionAmount = Math.round((finalAmount * numericRate) / 100);
+            commissionStatus = 'pending';
+          }
+        }
       }
     }
 
