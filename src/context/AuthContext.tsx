@@ -22,7 +22,11 @@ export interface PastOrder {
   }>;
 }
 
-export type PartnerStatus = 'approved' | 'pending' | 'free';
+export type PartnerStatus =
+  | 'approved'
+  | 'pending'
+  | 'trial_active'
+  | 'trial_expired';
 
 interface AuthContextType {
   user: User | null;
@@ -53,11 +57,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   });
   const [pastOrders, setPastOrders] = useState<PastOrder[]>([]);
-  const [affiliateTier, setAffiliateTier] = useState<string>('Standard Account');
+  const [affiliateTier, setAffiliateTier] = useState<string>('Trial Expired');
   const [commissionRate, setCommissionRate] = useState<number>(0);
-  const [partnerStatus, setPartnerStatus] = useState<PartnerStatus>('free');
+  const [partnerStatus, setPartnerStatus] =
+    useState<PartnerStatus>('trial_expired');
 
-  // Fetch NewarPrime package tier + approval status for affiliate commission rate
+  // Fetch NewarPrime package tier, approval status & 2-month Free Trial expiration
   const fetchProfilePackage = async (userId: string) => {
     try {
       const { data, error } = await supabase
@@ -67,9 +72,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         .maybeSingle();
 
       if (error || !data) {
-        setAffiliateTier('Standard Account');
+        setAffiliateTier('Trial Expired');
         setCommissionRate(0);
-        setPartnerStatus('free');
+        setPartnerStatus('trial_expired');
         return;
       }
 
@@ -81,13 +86,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const isPro = pkgLower.includes('pro');
       const isStarter =
         pkgLower.includes('starter') || pkgLower.includes('basic');
-
-      if (!isPro && !isStarter) {
-        setAffiliateTier('Standard Account');
-        setCommissionRate(0);
-        setPartnerStatus('free');
-        return;
-      }
 
       const statusVal = String(
         row.status ??
@@ -133,6 +131,51 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         ? statusApproved && !explicitUnapproved
         : true;
 
+      // Free Trial tier (or no paid package yet) -> 1% if within 2 months (60 days), else 0%
+      if (!isPro && !isStarter) {
+        if (
+          row.is_active === false ||
+          statusVal === 'rejected' ||
+          statusVal === 'inactive' ||
+          statusVal === 'suspended'
+        ) {
+          setAffiliateTier('Trial Expired');
+          setCommissionRate(0);
+          setPartnerStatus('trial_expired');
+          return;
+        }
+
+        const explicitExpiryRaw =
+          row.trial_expires_at ??
+          row.trial_end_date ??
+          row.trial_ends_at ??
+          row.expires_at;
+
+        let trialExpiryMs = NaN;
+        if (explicitExpiryRaw) {
+          trialExpiryMs = new Date(String(explicitExpiryRaw)).getTime();
+        } else if (row.created_at) {
+          const createdMs = new Date(String(row.created_at)).getTime();
+          if (Number.isFinite(createdMs)) {
+            trialExpiryMs = createdMs + 60 * 24 * 60 * 60 * 1000;
+          }
+        }
+
+        const isTrialActive =
+          Number.isFinite(trialExpiryMs) && Date.now() <= trialExpiryMs;
+
+        if (isTrialActive) {
+          setAffiliateTier('Free Trial Partner');
+          setCommissionRate(1);
+          setPartnerStatus('trial_active');
+        } else {
+          setAffiliateTier('Trial Expired');
+          setCommissionRate(0);
+          setPartnerStatus('trial_expired');
+        }
+        return;
+      }
+
       if (!isApproved) {
         setAffiliateTier('Verification Pending');
         setCommissionRate(0);
@@ -150,9 +193,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setPartnerStatus('approved');
       }
     } catch {
-      setAffiliateTier('Standard Account');
+      setAffiliateTier('Trial Expired');
       setCommissionRate(0);
-      setPartnerStatus('free');
+      setPartnerStatus('trial_expired');
     }
   };
 
@@ -206,9 +249,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         fetchProfilePackage(currentUser.id);
       } else {
         setPastOrders([]);
-        setAffiliateTier('Standard Account');
+        setAffiliateTier('Trial Expired');
         setCommissionRate(0);
-        setPartnerStatus('free');
+        setPartnerStatus('trial_expired');
         const saved = localStorage.getItem(LOCAL_WISHLIST_KEY);
         setWishlist(saved ? JSON.parse(saved) : []);
       }

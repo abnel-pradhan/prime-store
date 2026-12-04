@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
+import { resolveReferrerCommissionRate } from './_commission';
 
 interface VercelReq {
   method?: string;
@@ -60,7 +61,7 @@ export default async function handler(req: VercelReq, res: VercelRes) {
 
     const { data: order, error: fetchError } = await supabaseAdmin
       .from('store_orders')
-      .select('id, order_code, payment_status, items')
+      .select('id, order_code, payment_status, items, referred_by, total_amount')
       .eq('razorpay_order_id', razorpay_order_id)
       .maybeSingle();
 
@@ -70,15 +71,30 @@ export default async function handler(req: VercelReq, res: VercelRes) {
 
     // Idempotency guard: only confirm & deduct stock once
     if (order.payment_status !== 'paid') {
+      const confirmPayload: Record<string, unknown> = {
+        payment_status: 'paid',
+        status: 'Confirmed',
+        order_status: 'placed',
+        razorpay_payment_id,
+        upi_utr: razorpay_payment_id,
+      };
+
+      if (order.referred_by) {
+        const liveRate = await resolveReferrerCommissionRate(
+          supabaseAdmin,
+          String(order.referred_by)
+        );
+        confirmPayload.commission_rate = liveRate;
+        confirmPayload.commission_amount =
+          liveRate > 0
+            ? Math.round((Number(order.total_amount ?? 0) * liveRate) / 100)
+            : 0;
+        confirmPayload.commission_status = liveRate > 0 ? 'pending' : null;
+      }
+
       const { error: updateError } = await supabaseAdmin
         .from('store_orders')
-        .update({
-          payment_status: 'paid',
-          status: 'Confirmed',
-          order_status: 'placed',
-          razorpay_payment_id,
-          upi_utr: razorpay_payment_id,
-        })
+        .update(confirmPayload)
         .eq('id', order.id)
         .neq('payment_status', 'paid');
 

@@ -489,8 +489,8 @@ export function ProfileDrawer({
                         <span>Verification Pending • 0% Commission</span>
                       </div>
                     ) : (
-                      <div className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-black/10 bg-black/[0.03] px-3 py-1 text-[11px] font-medium text-black/55">
-                        <span>Standard Account</span>
+                      <div className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-black/10 bg-black/[0.03] px-3 py-1 text-[11px] font-medium text-black/60">
+                        <span>Trial Expired • 0% Commission</span>
                       </div>
                     )}
                   </div>
@@ -519,13 +519,13 @@ export function ProfileDrawer({
                           {partnerStatus === 'approved' &&
                           affiliateTier === 'Starter Partner'
                             ? 'Upgrade to Pro'
-                            : 'Earn up to 10%'}
+                            : 'Upgrade Account'}
                         </p>
                         <p className="truncate text-sm font-semibold text-[#0B090A]">
                           {partnerStatus === 'approved' &&
                           affiliateTier === 'Starter Partner'
-                            ? 'Get up to 10% Commission'
-                            : 'Join Prime Affiliates'}
+                            ? 'Get up to 6% Store Commission'
+                            : 'Unlock 3% to 6% Commission'}
                         </p>
                       </div>
                       <ChevronRight className="h-4 w-4 shrink-0 text-[#BA181B]" />
